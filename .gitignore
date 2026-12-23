@@ -13,6 +13,7 @@ frontend/.vite/
 
 # Runtime database & env files
 backend/data/db.json
+.vercel/
 .env
 frontend/.env
 backend/.env

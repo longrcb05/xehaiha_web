@@ -2,10 +2,16 @@
   "name": "hai-ha-limousine-monorepo",
   "private": true,
   "version": "1.0.0",
+  "type": "module",
   "workspaces": [
     "frontend",
     "backend"
   ],
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
   "scripts": {
     "dev:be": "npm --workspace=backend run dev",
     "dev:fe": "npm --workspace=frontend run dev",
