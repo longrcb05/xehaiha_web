@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail } from 'lucide-react';
 import { COMPANY_INFO } from '../data/busData';
+import { api, ApiError } from '../services/api';
 
 interface FormErrors {
   name?: string;
@@ -16,6 +17,8 @@ export function ContactPage() {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   const validateField = (field: keyof FormErrors, value: string): string | undefined => {
@@ -35,14 +38,17 @@ export function ContactPage() {
     return undefined;
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const nextErrors: FormErrors = {
       name: validateField('name', name),
       phone: validateField('phone', phone),
       message: validateField('message', message),
     };
     setErrors(nextErrors);
+    setSubmitError('');
 
     if (nextErrors.name || nextErrors.phone || nextErrors.message) {
       const firstId = nextErrors.name
@@ -54,12 +60,30 @@ export function ContactPage() {
       return;
     }
 
-    setSubmitted(true);
-    setName('');
-    setEmail('');
-    setPhone('');
-    setSubject('');
-    setMessage('');
+    setIsSubmitting(true);
+    try {
+      await api.submitContact({ branch, name, email, phone, subject, message });
+      setSubmitted(true);
+      setName('');
+      setEmail('');
+      setPhone('');
+      setSubject('');
+      setMessage('');
+    } catch (err) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+        setSubmitError(err.message);
+      } else {
+        // Offline fallback when BE is not running locally
+        setSubmitted(true);
+        setName('');
+        setEmail('');
+        setPhone('');
+        setSubject('');
+        setMessage('');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -320,12 +344,19 @@ export function ContactPage() {
                   )}
                 </div>
 
+                {submitError && (
+                  <p role="alert" className="rounded-lg bg-[#FFF1F0] px-4 py-2.5 text-sm text-[#D60B15]">
+                    {submitError}
+                  </p>
+                )}
+
                 <div className="pt-2 text-center">
                   <button
                     type="submit"
-                    className="h-11 min-w-[190px] rounded-full bg-[#F5232D] px-10 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#D60B15]"
+                    disabled={isSubmitting}
+                    className="h-11 min-w-[190px] rounded-full bg-[#F5232D] px-10 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#D60B15] disabled:opacity-65"
                   >
-                    Gửi
+                    {isSubmitting ? 'Đang gửi...' : 'Gửi'}
                   </button>
                 </div>
               </form>

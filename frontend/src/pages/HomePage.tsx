@@ -18,11 +18,12 @@ import {
   HERO_SLIDES,
   NEWS_ARTICLES,
   POPULAR_ROUTE_GROUPS,
-  SCHEDULE_TRIPS,
   STOP_LOCATIONS,
+  type PopularRouteGroup,
 } from '../data/busData';
 import { useBooking } from '../context/BookingContext';
 import { NewsModal } from '../components/NewsModal';
+import { api } from '../services/api';
 import type { NewsArticle } from '../types';
 
 interface RecentSearch {
@@ -38,8 +39,10 @@ const DEFAULT_RECENT_SEARCHES: RecentSearch[] = [
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { openBooking } = useBooking();
+  const { trips, openBooking } = useBooking();
 
+  const [popularGroups, setPopularGroups] = useState<PopularRouteGroup[]>(POPULAR_ROUTE_GROUPS);
+  const [articles, setArticles] = useState<NewsArticle[]>(NEWS_ARTICLES);
   const [tripType, setTripType] = useState<'one-way' | 'round-trip'>('one-way');
   const [origin, setOrigin] = useState<string>('Đồng Hới');
   const [destination, setDestination] = useState<string>('Đà Nẵng');
@@ -52,6 +55,22 @@ export function HomePage() {
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
 
   const bannerSlides = HERO_SLIDES.slice(0, 4);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.getPopularRoutes(), api.getNews()])
+      .then(([routesData, newsData]) => {
+        if (!active) return;
+        if (routesData.length > 0) setPopularGroups(routesData);
+        if (newsData.length > 0) setArticles(newsData);
+      })
+      .catch(() => {
+        // Keep local fallback when backend is offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -85,8 +104,8 @@ export function HomePage() {
   };
 
   const handleSelectPopularRow = (tripId: string) => {
-    const found = SCHEDULE_TRIPS.find((t) => t.id === tripId) ?? SCHEDULE_TRIPS[0];
-    openBooking(found, travelDate);
+    const found = trips.find((t) => t.id === tripId) ?? trips[0];
+    if (found) openBooking(found, travelDate);
   };
 
   return (
@@ -436,7 +455,7 @@ export function HomePage() {
           </div>
 
           <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {POPULAR_ROUTE_GROUPS.map((group) => (
+            {popularGroups.map((group) => (
               <article
                 key={group.id}
                 className="tqd-card-shadow overflow-hidden rounded-2xl border border-[#ECECEC] bg-white"
@@ -601,7 +620,7 @@ export function HomePage() {
           </div>
 
           <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-3">
-            {NEWS_ARTICLES.map((article) => (
+            {articles.map((article) => (
               <article
                 key={article.id}
                 className="tqd-card-shadow group flex flex-col overflow-hidden rounded-2xl border border-[#ECECEC] bg-white transition-transform duration-300 hover:-translate-y-1"

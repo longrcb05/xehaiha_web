@@ -34,13 +34,20 @@ interface PassengerErrors {
 const MAX_CABINS_PER_BOOKING = 6;
 
 export function BookingModal() {
-  const { bookingDraft, closeBooking, getOccupiedCabins, createBooking } = useBooking();
+  const {
+    bookingDraft,
+    closeBooking,
+    getOccupiedCabins,
+    fetchTripOccupiedCabins,
+    createBooking,
+  } = useBooking();
   const navigate = useNavigate();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
   const [step, setStep] = useState<Step>(1);
   const [travelDate, setTravelDate] = useState<string>(getTodayIso());
+  const [occupiedCabins, setOccupiedCabins] = useState<Set<string>>(new Set());
   const [selectedCabins, setSelectedCabins] = useState<string[]>([]);
   const [cabinError, setCabinError] = useState<string>('');
 
@@ -48,6 +55,8 @@ export function BookingModal() {
   const [passengerPhone, setPassengerPhone] = useState('');
   const [passengerNote, setPassengerNote] = useState('');
   const [passengerErrors, setPassengerErrors] = useState<PassengerErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const [confirmedTicket, setConfirmedTicket] = useState<BookingTicket | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -59,19 +68,36 @@ export function BookingModal() {
     if (bookingDraft) {
       setStep(1);
       setTravelDate(bookingDraft.travelDate);
+      setOccupiedCabins(getOccupiedCabins(bookingDraft.trip.id, bookingDraft.travelDate));
       setSelectedCabins([]);
       setCabinError('');
       setPassengerName('');
       setPassengerPhone('');
       setPassengerNote('');
       setPassengerErrors({});
+      setIsSubmitting(false);
+      setSubmitError('');
       setConfirmedTicket(null);
       setCopiedCode(false);
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [bookingDraft]);
+  }, [bookingDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Fetch live cabin availability from Backend whenever trip or date changes
+  useEffect(() => {
+    if (!bookingDraft) return;
+    let cancelled = false;
+    fetchTripOccupiedCabins(bookingDraft.trip.id, travelDate).then((liveOccupied) => {
+      if (cancelled) return;
+      setOccupiedCabins(liveOccupied);
+      setSelectedCabins((prev) => prev.filter((c) => !liveOccupied.has(c)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingDraft, travelDate, fetchTripOccupiedCabins]);
 
   // Light-dismiss fallback for browsers without native closedby="any"
   useEffect(() => {
@@ -105,12 +131,12 @@ export function BookingModal() {
   }, []);
 
   const trip = bookingDraft?.trip ?? null;
-  const occupiedCabins = trip ? getOccupiedCabins(trip.id, travelDate) : new Set<string>();
 
   const handleDateChange = (nextDate: string) => {
     setTravelDate(nextDate);
     if (!trip) return;
     const nextOccupied = getOccupiedCabins(trip.id, nextDate);
+    setOccupiedCabins(nextOccupied);
     setSelectedCabins((prev) => prev.filter((c) => !nextOccupied.has(c)));
   };
 
@@ -149,15 +175,16 @@ export function BookingModal() {
     return undefined;
   };
 
-  const handleConfirmBooking = (e: FormEvent) => {
+  const handleConfirmBooking = async (e: FormEvent) => {
     e.preventDefault();
-    if (!trip) return;
+    if (!trip || isSubmitting) return;
 
     const nextErrors: PassengerErrors = {
       name: validatePassengerField('name', passengerName),
       phone: validatePassengerField('phone', passengerPhone),
     };
     setPassengerErrors(nextErrors);
+    setSubmitError('');
 
     if (nextErrors.name || nextErrors.phone) {
       const firstId = nextErrors.name ? 'booking-name' : 'booking-phone';
@@ -165,16 +192,25 @@ export function BookingModal() {
       return;
     }
 
-    const ticket = createBooking({
-      trip,
-      travelDate,
-      cabins: selectedCabins,
-      passengerName,
-      passengerPhone,
-      passengerNote,
-    });
-    setConfirmedTicket(ticket);
-    setStep(3);
+    setIsSubmitting(true);
+    try {
+      const ticket = await createBooking({
+        trip,
+        travelDate,
+        cabins: selectedCabins,
+        passengerName,
+        passengerPhone,
+        passengerNote,
+      });
+      setConfirmedTicket(ticket);
+      setStep(3);
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Không thể đặt vé lúc này. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCopyCode = async () => {
@@ -463,6 +499,15 @@ export function BookingModal() {
                       className="w-full resize-y rounded-lg border border-[#DDE2E8] p-3.5 text-sm text-[#111111] focus:border-[#F5232D] focus:outline-none"
                     />
                   </div>
+
+                  {submitError && (
+                    <p
+                      role="alert"
+                      className="rounded-lg bg-[#FFF1F0] px-4 py-2.5 text-sm font-medium text-[#D60B15]"
+                    >
+                      {submitError}
+                    </p>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-[#FFE4E0] bg-[#FFF7F5] p-5 lg:col-span-5">
@@ -637,10 +682,15 @@ export function BookingModal() {
                   <button
                     type="submit"
                     form="passenger-booking-form"
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-[#F5232D] px-7 text-sm font-medium text-white hover:bg-[#D60B15]"
+                    disabled={isSubmitting}
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-[#F5232D] px-7 text-sm font-medium text-white hover:bg-[#D60B15] disabled:cursor-not-allowed disabled:opacity-70"
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>Xác nhận đặt vé ({formatVnd(selectedCabins.length * trip.price)})</span>
+                    <span>
+                      {isSubmitting
+                        ? 'Đang xử lý...'
+                        : `Xác nhận đặt vé (${formatVnd(selectedCabins.length * trip.price)})`}
+                    </span>
                   </button>
                 )}
               </div>

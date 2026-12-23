@@ -1,11 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { NewsModal } from '../components/NewsModal';
 import { NEWS_ARTICLES } from '../data/busData';
+import { api } from '../services/api';
 import type { NewsArticle } from '../types';
 
 export function NewsPage() {
+  const [articles, setArticles] = useState<NewsArticle[]>(NEWS_ARTICLES);
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getNews()
+      .then((data) => {
+        if (active && data.length > 0) setArticles(data);
+      })
+      .catch(() => {
+        // Keep local fallback when backend is offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="bg-white py-10">
@@ -21,7 +38,7 @@ export function NewsPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {NEWS_ARTICLES.map((article) => (
+          {articles.map((article) => (
             <article
               key={article.id}
               className="tqd-card-shadow group flex flex-col overflow-hidden rounded-2xl border border-[#ECECEC] bg-white transition-transform duration-300 hover:-translate-y-1"
