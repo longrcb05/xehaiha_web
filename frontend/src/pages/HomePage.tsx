@@ -5,10 +5,13 @@ import {
   Calendar,
   ChevronDown,
   Clock,
+  ExternalLink,
   Layers,
+  Star,
   Ticket,
 } from 'lucide-react';
 import {
+  COMPANY_INFO,
   FEATURED_SERVICES,
   formatDateVi,
   formatVnd,
@@ -22,6 +25,7 @@ import { useBooking } from '../context/BookingContext';
 import { useLanguage } from '../context/LanguageContext';
 import { NewsModal } from '../components/NewsModal';
 import { DatePickerField } from '../components/DatePickerField';
+import { buildVexereBookingUrl } from '../utils/vexere';
 import { api } from '../services/api';
 import type { NewsArticle } from '../types';
 
@@ -39,7 +43,7 @@ const DEFAULT_RECENT_SEARCHES: RecentSearch[] = [
 export function HomePage() {
   const navigate = useNavigate();
   const { trips, openBooking } = useBooking();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
 
   const [popularGroups, setPopularGroups] = useState<PopularRouteGroup[]>(POPULAR_ROUTE_GROUPS);
   const [articles, setArticles] = useState<NewsArticle[]>(NEWS_ARTICLES);
@@ -294,31 +298,58 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Row 3: Recent Searches */}
-            <div className="mt-5">
-              <p className="mb-2.5 text-sm font-normal text-[#111111]">
-                {t('Tìm kiếm gần đây', 'Recent searches')}
-              </p>
-              <div className="flex flex-wrap gap-3">
-                {recentSearches.map((item) => (
-                  <button
-                    key={`${item.origin}-${item.destination}-${item.date}`}
-                    type="button"
-                    onClick={() => {
-                      setOrigin(item.origin);
-                      setDestination(item.destination);
-                      setTravelDate(item.date);
-                    }}
-                    className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F7] px-4 py-2 text-left transition-colors hover:border-[#F5232D]/50 hover:bg-[#FFF7F5]"
-                  >
-                    <span className="block text-[15px] font-medium text-[#111111]">
-                      {item.origin} - {item.destination}
-                    </span>
-                    <span className="block text-xs text-[#637280] tabular-nums">
-                      {formatDateVi(item.date)}
-                    </span>
-                  </button>
-                ))}
+            {/* Row 3: Recent Searches + Direct Vexere / Zalo Quick Links */}
+            <div className="mt-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div>
+                <p className="mb-2.5 text-sm font-normal text-[#111111]">
+                  {t('Tìm kiếm gần đây', 'Recent searches')}
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  {recentSearches.map((item) => (
+                    <button
+                      key={`${item.origin}-${item.destination}-${item.date}`}
+                      type="button"
+                      onClick={() => {
+                        setOrigin(item.origin);
+                        setDestination(item.destination);
+                        setTravelDate(item.date);
+                      }}
+                      className="rounded-lg border border-[#E5E7EB] bg-[#F7F7F7] px-4 py-2 text-left transition-colors hover:border-[#F5232D]/50 hover:bg-[#FFF7F5]"
+                    >
+                      <span className="block text-[15px] font-medium text-[#111111]">
+                        {item.origin} - {item.destination}
+                      </span>
+                      <span className="block text-xs text-[#637280] tabular-nums">
+                        {formatDateVi(item.date)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={buildVexereBookingUrl({
+                    direction: origin === 'Đà Nẵng' ? 'dn-qb' : 'qb-dn',
+                    travelDate,
+                    lang,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#FFCCC7] bg-[#FFF7F5] px-3.5 py-2 text-xs font-semibold text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white"
+                >
+                  <Star className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]" aria-hidden="true" />
+                  <span>{t('Đặt ghế thật trên Vexere', 'Live Seats on Vexere')}</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+                <a
+                  href={COMPANY_INFO.zaloUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0068FF] px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                >
+                  <span>Zalo {COMPANY_INFO.hotline}</span>
+                </a>
               </div>
             </div>
 

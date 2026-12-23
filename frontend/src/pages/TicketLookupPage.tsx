@@ -15,6 +15,7 @@ import {
 import { useBooking } from '../context/BookingContext';
 import { useLanguage } from '../context/LanguageContext';
 import { COMPANY_INFO, formatDateVi, formatVnd } from '../data/busData';
+import { VEXERE_TICKET_LOOKUP_URL } from '../utils/vexere';
 import type { BookingTicket } from '../types';
 
 export function TicketLookupPage() {
@@ -173,6 +174,33 @@ export function TicketLookupPage() {
                 ))}
               </div>
             )}
+            {/* Vexere & Zalo Direct Lookup Helper */}
+            <div className="mt-6 rounded-xl border border-[#FFE4E0] bg-[#FFF7F5] p-4 text-center text-xs text-[#4A4A4A]">
+              <p>
+                {t(
+                  'Quý khách đặt vé trực tuyến qua hệ thống Vexere hoặc Zalo?',
+                  'Booked directly on Vexere or via Zalo?',
+                )}
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2.5">
+                <a
+                  href={VEXERE_TICKET_LOOKUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center rounded-full bg-[#F5232D] px-4 py-1.5 font-semibold text-white hover:bg-[#D60B15]"
+                >
+                  {t('Tra cứu vé trên Vexere', 'Check Ticket on Vexere')}
+                </a>
+                <a
+                  href={COMPANY_INFO.zaloUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center rounded-full bg-[#0068FF] px-4 py-1.5 font-semibold text-white hover:opacity-90"
+                >
+                  {t('Hỗ trợ Zalo', 'Zalo Support')} ({COMPANY_INFO.hotline})
+                </a>
+              </div>
+            </div>
           </form>
         </search>
 

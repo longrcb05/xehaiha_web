@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Facebook, Smartphone } from 'lucide-react';
 import { COMPANY_INFO } from '../data/busData';
 import { useLanguage } from '../context/LanguageContext';
+import { VEXERE_OPERATOR_URL } from '../utils/vexere';
 import { BrandEmblem } from './BrandEmblem';
 
 export function Footer() {
@@ -74,13 +75,15 @@ export function Footer() {
                   {t('ĐẶT VÉ TIỆN LỢI', 'QUICK BOOKING')}
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Link
-                    to="/lichtrinh"
+                  <a
+                    href={VEXERE_OPERATOR_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#28A745] px-3 text-xs font-semibold text-white transition-opacity hover:opacity-90"
                   >
                     <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{t('Đặt vé Web', 'Book Online')}</span>
-                  </Link>
+                    <span>{t('Đặt vé Vexere', 'Book on Vexere')}</span>
+                  </a>
                   <Link
                     to="/tracuu"
                     className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#111111] px-3 text-xs font-semibold text-white transition-opacity hover:opacity-90"
