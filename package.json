@@ -12,12 +12,19 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2"
   },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.4",
+    "typescript": "~5.7.2"
+  },
   "scripts": {
     "dev:be": "npm --workspace=backend run dev",
     "dev:fe": "npm --workspace=frontend run dev",
     "build:be": "npm --workspace=backend run build",
     "build:fe": "npm --workspace=frontend run build",
     "build": "npm run build:be && npm run build:fe",
+    "typecheck:api": "tsc -p tsconfig.json --noEmit",
     "start:be": "npm --workspace=backend run start",
     "preview:fe": "npm --workspace=frontend run preview"
   }
