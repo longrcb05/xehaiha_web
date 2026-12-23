@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Search } from 'lucide-react';
-import { formatDateVi, formatVnd, getTodayIso } from '../data/busData';
+import { ArrowLeftRight, ExternalLink, Search, ShieldCheck, Star } from 'lucide-react';
+import { COMPANY_INFO, formatDateVi, formatVnd, getTodayIso } from '../data/busData';
 import { useBooking } from '../context/BookingContext';
 import { useLanguage } from '../context/LanguageContext';
 import { DatePickerField } from '../components/DatePickerField';
+import { buildVexereBookingUrl } from '../utils/vexere';
 import type { ScheduleTrip } from '../types';
 
 export function SchedulePage() {
   const [searchParams] = useSearchParams();
-  const { trips, openBooking, getOccupiedCabins } = useBooking();
-  const { t } = useLanguage();
+  const { trips } = useBooking();
+  const { lang, t } = useLanguage();
 
   const [originQuery, setOriginQuery] = useState<string>(searchParams.get('origin') || '');
   const [destQuery, setDestQuery] = useState<string>(searchParams.get('destination') || '');
@@ -29,9 +30,13 @@ export function SchedulePage() {
 
     return trips.filter((trip) => {
       const routeOrigin =
-        trip.direction === 'qb-dn' ? `quảng bình đồng hới ${trip.pickupPoint}` : `đà nẵng ${trip.pickupPoint}`;
+        trip.direction === 'qb-dn'
+          ? `quảng bình đồng hới ${trip.pickupPoint}`
+          : `đà nẵng ${trip.pickupPoint}`;
       const routeDest =
-        trip.direction === 'qb-dn' ? `đà nẵng ${trip.dropoffPoint}` : `quảng bình đồng hới ${trip.dropoffPoint}`;
+        trip.direction === 'qb-dn'
+          ? `đà nẵng ${trip.dropoffPoint}`
+          : `quảng bình đồng hới ${trip.dropoffPoint}`;
 
       const matchOrigin = !oq || routeOrigin.toLowerCase().includes(oq);
       const matchDest = !dq || routeDest.toLowerCase().includes(dq);
@@ -42,15 +47,34 @@ export function SchedulePage() {
   const qbToDn = filteredTrips.filter((t) => t.direction === 'qb-dn');
   const dnToQb = filteredTrips.filter((t) => t.direction === 'dn-qb');
 
-  const renderGroupCard = (groupTitle: string, trips: ScheduleTrip[]) => {
-    if (trips.length === 0) return null;
+  const renderGroupCard = (groupTitle: string, groupTrips: ScheduleTrip[]) => {
+    if (groupTrips.length === 0) return null;
+    const direction = groupTrips[0].direction;
+    const groupVexereUrl = buildVexereBookingUrl({
+      direction,
+      travelDate: selectedDate,
+      lang,
+    });
+
     return (
       <div className="mb-5 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] bg-[#FFF7F5] px-5 py-2.5">
           <span className="text-sm font-semibold text-[#D60B15]">{groupTitle}</span>
-          <span className="text-xs font-medium text-[#637280]">
-            {t('Ngày', 'Date')} {formatDateVi(selectedDate)} · {trips.length} {t('chuyến', 'trips')}
-          </span>
+          <div className="flex items-center gap-3 text-xs font-medium text-[#637280]">
+            <span>
+              {t('Ngày', 'Date')} {formatDateVi(selectedDate)} · {groupTrips.length}{' '}
+              {t('chuyến', 'trips')}
+            </span>
+            <a
+              href={groupVexereUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden items-center gap-1 font-semibold text-[#D60B15] hover:underline sm:inline-flex"
+            >
+              <span>{t('Xem ghế trống trực tiếp trên Vexere', 'Live seats on Vexere')}</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
         </div>
 
         <div className="schedule-table-wrapper">
@@ -64,15 +88,17 @@ export function SchedulePage() {
                 <th>Điểm đón</th>
                 <th>Điểm trả</th>
                 <th>Loại xe</th>
-                <th>Cabin trống</th>
                 <th>Giá vé</th>
                 <th>Đặt vé</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F4F6]">
-              {trips.map((trip) => {
-                const occupied = getOccupiedCabins(trip.id, selectedDate).size;
-                const available = Math.max(0, trip.totalCabins - occupied);
+              {groupTrips.map((trip) => {
+                const tripVexereUrl = buildVexereBookingUrl({
+                  direction: trip.direction,
+                  travelDate: selectedDate,
+                  lang,
+                });
                 return (
                   <tr key={trip.id} className="transition-colors hover:bg-[#FFF7F5]/60">
                     <th scope="row" className="px-5 py-4 font-medium whitespace-nowrap">
@@ -80,7 +106,9 @@ export function SchedulePage() {
                         {trip.pickupPoint} – {trip.direction === 'qb-dn' ? 'Đà Nẵng' : 'Đồng Hới'}
                       </span>
                       <span className="mt-0.5 block text-xs font-normal text-[#637280] tabular-nums">
-                        {t('Khởi hành:', 'Depart:')} <strong className="text-[#111111]">{trip.departureTime}</strong> ({t('Đến', 'Arr')} ~{trip.arrivalEstimate})
+                        {t('Khởi hành:', 'Depart:')}{' '}
+                        <strong className="text-[#111111]">{trip.departureTime}</strong> (
+                        {t('Đến', 'Arr')} ~{trip.arrivalEstimate})
                       </span>
                     </th>
                     <td data-col="pickup" className="px-4 py-4 text-sm text-[#111111]">
@@ -89,19 +117,11 @@ export function SchedulePage() {
                     <td data-col="dropoff" className="px-4 py-4 text-sm text-[#637280]">
                       {trip.dropoffPoint}
                     </td>
-                    <td data-col="vehicle" className="px-4 py-4 text-sm text-[#111111] whitespace-nowrap">
+                    <td
+                      data-col="vehicle"
+                      className="px-4 py-4 text-sm text-[#111111] whitespace-nowrap"
+                    >
                       {trip.vehicle}
-                    </td>
-                    <td data-col="seats" className="px-4 py-4 text-sm whitespace-nowrap tabular-nums">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                          available > 0
-                            ? 'bg-[#EEF6FF] text-[#1D4ED8]'
-                            : 'bg-neutral-200 text-neutral-600'
-                        }`}
-                      >
-                        Còn {available}/{trip.totalCabins}
-                      </span>
                     </td>
                     <td
                       data-col="price"
@@ -110,14 +130,25 @@ export function SchedulePage() {
                       {formatVnd(trip.price)}
                     </td>
                     <td data-col="action" className="px-5 py-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        disabled={available === 0}
-                        onClick={() => openBooking(trip, selectedDate)}
-                        className="inline-flex min-h-9 w-full items-center justify-center rounded-full bg-[#F5232D] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#D60B15] disabled:cursor-not-allowed disabled:bg-neutral-300 md:w-auto"
-                      >
-                        {available === 0 ? t('Hết cabin', 'Sold out') : t('Chọn cabin', 'Select cabin')}
-                      </button>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <a
+                          href={tripVexereUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#F5232D] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#D60B15] md:flex-none"
+                        >
+                          <span>{t('Đặt vé Vexere', 'Book Vexere')}</span>
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        </a>
+                        <a
+                          href={COMPANY_INFO.zaloUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-9 items-center justify-center rounded-full bg-[#0068FF] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+                        >
+                          Zalo
+                        </a>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -132,7 +163,44 @@ export function SchedulePage() {
   return (
     <div className="bg-white py-8 sm:py-10">
       <div className="mx-auto max-w-[1128px] px-4">
-        {/* Top Pill Dual Search Bar matching /lich-trinh screenshot */}
+        {/* Vexere Official Partner Real-time Sync Banner */}
+        <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#FFE4E0] bg-[#FFF7F5] px-5 py-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5232D] text-white">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-[#D60B15]">
+                <span>
+                  {t(
+                    'Đặt vé đồng bộ trực tiếp sơ đồ ghế thật trên Vexere BMS',
+                    'Real-time live seat booking synced directly with Vexere BMS',
+                  )}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-[#111111] ring-1 ring-[#FFCCC7]">
+                  <Star className="h-3 w-3 fill-[#F59E0B] text-[#F59E0B]" aria-hidden="true" />
+                  5.0
+                </span>
+              </p>
+              <p className="mt-0.5 text-xs text-[#637280]">
+                {t(
+                  'Chọn ngày đi bên dưới rồi bấm "Đặt vé Vexere" để chọn đúng cabin trống (không cần thanh toán trước, xác nhận tức thì) hoặc nhắn trực tiếp Zalo 0905.619.619.',
+                  'Pick your date below and click "Book Vexere" to select real-time available cabins (instant confirmation) or message Zalo 0905.619.619.',
+                )}
+              </p>
+            </div>
+          </div>
+          <a
+            href={COMPANY_INFO.zaloUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#0068FF] px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+          >
+            <span>{t('Đặt qua Zalo', 'Book via Zalo')} {COMPANY_INFO.hotline}</span>
+          </a>
+        </div>
+
+        {/* Top Pill Dual Search Bar */}
         <search>
           <div className="mx-auto mb-6 flex max-w-[920px] flex-col items-center gap-3 md:flex-row">
             <div className="relative grid w-full flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
@@ -146,7 +214,10 @@ export function SchedulePage() {
                   name="origin"
                   type="search"
                   aria-label={t('Nhập điểm đi', 'Enter departure')}
-                  placeholder={t('Nhập điểm đi (VD: Đồng Hới, Nhân Trạch...)', 'Departure (e.g. Dong Hoi, Nhan Trach...)')}
+                  placeholder={t(
+                    'Nhập điểm đi (VD: Đồng Hới, Nhân Trạch...)',
+                    'Departure (e.g. Dong Hoi, Nhan Trach...)',
+                  )}
                   value={originQuery}
                   onChange={(e) => setOriginQuery(e.target.value)}
                   className="h-11 w-full rounded-full border border-[#DDE2E8] bg-white pr-5 pl-11 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none"
@@ -172,7 +243,10 @@ export function SchedulePage() {
                   name="destination"
                   type="search"
                   aria-label={t('Nhập điểm đến', 'Enter destination')}
-                  placeholder={t('Nhập điểm đến (VD: Đà Nẵng, Đồng Hới...)', 'Destination (e.g. Da Nang, Dong Hoi...)')}
+                  placeholder={t(
+                    'Nhập điểm đến (VD: Đà Nẵng, Đồng Hới...)',
+                    'Destination (e.g. Da Nang, Dong Hoi...)',
+                  )}
                   value={destQuery}
                   onChange={(e) => setDestQuery(e.target.value)}
                   className="h-11 w-full rounded-full border border-[#DDE2E8] bg-white pr-5 pl-11 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none sm:pl-12"
@@ -194,22 +268,24 @@ export function SchedulePage() {
           </div>
         </search>
 
-        {/* Rounded Column Header Bar matching /lich-trinh screenshot (Desktop) */}
+        {/* Rounded Column Header Bar (Desktop) */}
         <div className="mb-4 hidden grid-cols-12 items-center rounded-xl border border-[#E5E7EB] bg-white px-5 py-3.5 text-sm font-semibold text-[#111111] lg:grid">
           <div className="col-span-3">{t('Tuyến xe', 'Route')}</div>
           <div className="col-span-2">{t('Điểm đón', 'Pickup')}</div>
           <div className="col-span-2">{t('Điểm trả', 'Drop-off')}</div>
           <div className="col-span-2">{t('Loại xe', 'Vehicle')}</div>
-          <div className="col-span-1">{t('Cabin', 'Cabins')}</div>
           <div className="col-span-1">{t('Giá vé', 'Fare')}</div>
-          <div className="col-span-1 text-right">{t('Đặt vé', 'Book')}</div>
+          <div className="col-span-2 text-right">{t('Đặt vé', 'Book')}</div>
         </div>
 
         {/* Grouped Route Cards */}
         {qbToDn.length === 0 && dnToQb.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#DDE2E8] bg-[#FFF7F5] p-10 text-center">
             <p className="text-base font-semibold text-[#111111]">
-              Không tìm thấy chuyến xe phù hợp với điểm đi / điểm đến bạn nhập
+              {t(
+                'Không tìm thấy chuyến xe phù hợp với điểm đi / điểm đến bạn nhập',
+                'No trips matched your departure / destination filter',
+              )}
             </p>
             <button
               type="button"
@@ -219,7 +295,7 @@ export function SchedulePage() {
               }}
               className="mt-4 rounded-full bg-[#F5232D] px-6 py-2 text-sm font-medium text-white hover:bg-[#D60B15]"
             >
-              Xem toàn bộ lịch trình
+              {t('Xem toàn bộ lịch trình', 'View all schedules')}
             </button>
           </div>
         ) : (
