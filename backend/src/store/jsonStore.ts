@@ -18,7 +18,14 @@ export function readDb(): DatabaseSchema {
   ensureStoreFile();
   try {
     const raw = fs.readFileSync(ENV.dataFile, 'utf-8');
-    return JSON.parse(raw) as DatabaseSchema;
+    const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+    return {
+      trips: INITIAL_DB.trips,
+      popularRouteGroups: INITIAL_DB.popularRouteGroups,
+      news: INITIAL_DB.news,
+      bookings: Array.isArray(parsed.bookings) ? parsed.bookings : structuredClone(INITIAL_DB.bookings),
+      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+    };
   } catch {
     fs.writeFileSync(ENV.dataFile, JSON.stringify(INITIAL_DB, null, 2), 'utf-8');
     return structuredClone(INITIAL_DB);

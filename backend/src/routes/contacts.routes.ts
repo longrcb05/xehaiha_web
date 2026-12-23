@@ -26,7 +26,7 @@ contactsRouter.post('/', (req, res) => {
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   const branch = typeof body.branch === 'string' && body.branch.trim()
     ? body.branch.trim()
-    : 'Văn phòng Đồng Hới – Quảng Trị';
+    : 'Văn phòng 79 Đội Cung, P. Đồng Thuận – Quảng Trị';
   const email = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : undefined;
   const subject =
     typeof body.subject === 'string' && body.subject.trim() ? body.subject.trim() : undefined;
@@ -36,7 +36,7 @@ contactsRouter.post('/', (req, res) => {
     return;
   }
   if (!/^0\d{9,10}$/.test(phone)) {
-    res.status(400).json({ error: 'Số điện thoại không hợp lệ (VD: 0905619619).' });
+    res.status(400).json({ error: 'Số điện thoại không hợp lệ (VD: 0905.619.619).' });
     return;
   }
   if (message.length < 8) {

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { COMPANY_INFO, HERO_SLIDES } from '../data/busData';
+import { useLanguage } from '../context/LanguageContext';
 
 const COMMITMENTS = [
   'Dòng xe Limousine 24 Cabin phòng nằm VIP đời mới, sạch sẽ và khử khuẩn liên tục.',
@@ -11,16 +12,19 @@ const COMMITMENTS = [
 ];
 
 export function AboutPage() {
+  const { t } = useLanguage();
   return (
     <div className="bg-white py-10 sm:py-12">
       <div className="mx-auto max-w-[960px] space-y-8 px-4">
         <div className="text-center">
           <h1 className="text-[26px] font-semibold text-[#D60B15] uppercase sm:text-[30px]">
-            VỀ {COMPANY_INFO.brandName}
+            {t(`VỀ ${COMPANY_INFO.brandName}`, `ABOUT ${COMPANY_INFO.brandName}`)}
           </h1>
           <p className="mt-2 text-base font-medium text-[#4A4A4A]">
-            Tiên phong dịch vụ vận tải hành khách cao cấp tuyến Quảng Bình – Quảng Trị – Huế – Đà
-            Nẵng
+            {t(
+              'Tiên phong dịch vụ vận tải hành khách cao cấp tuyến Quảng Bình – Quảng Trị – Huế – Đà Nẵng',
+              'Premier 24-cabin VIP Limousine transport connecting Quang Binh – Quang Tri – Hue – Da Nang',
+            )}
           </p>
         </div>
 
@@ -68,7 +72,7 @@ export function AboutPage() {
             to="/lichtrinh"
             className="inline-flex h-12 items-center justify-center rounded-full bg-[#F5232D] px-10 text-base font-medium text-white shadow-sm transition-colors hover:bg-[#D60B15]"
           >
-            Xem lịch trình &amp; Đặt vé ngay
+            {t('Xem lịch trình & Đặt vé ngay', 'View Schedules & Book Now')}
           </Link>
         </div>
       </div>

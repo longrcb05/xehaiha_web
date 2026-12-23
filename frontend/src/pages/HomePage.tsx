@@ -9,20 +9,19 @@ import {
   Ticket,
 } from 'lucide-react';
 import {
-  COMPANY_INFO,
   FEATURED_SERVICES,
   formatDateVi,
   formatVnd,
   getTodayIso,
-  getWeekdayVi,
-  HERO_SLIDES,
   NEWS_ARTICLES,
   POPULAR_ROUTE_GROUPS,
   STOP_LOCATIONS,
   type PopularRouteGroup,
 } from '../data/busData';
 import { useBooking } from '../context/BookingContext';
+import { useLanguage } from '../context/LanguageContext';
 import { NewsModal } from '../components/NewsModal';
+import { DatePickerField } from '../components/DatePickerField';
 import { api } from '../services/api';
 import type { NewsArticle } from '../types';
 
@@ -40,6 +39,7 @@ const DEFAULT_RECENT_SEARCHES: RecentSearch[] = [
 export function HomePage() {
   const navigate = useNavigate();
   const { trips, openBooking } = useBooking();
+  const { t } = useLanguage();
 
   const [popularGroups, setPopularGroups] = useState<PopularRouteGroup[]>(POPULAR_ROUTE_GROUPS);
   const [articles, setArticles] = useState<NewsArticle[]>(NEWS_ARTICLES);
@@ -51,10 +51,7 @@ export function HomePage() {
   const [ticketCount, setTicketCount] = useState<number>(1);
   const [recentSearches, setRecentSearches] = useState<RecentSearch[]>(DEFAULT_RECENT_SEARCHES);
 
-  const [heroSlide, setHeroSlide] = useState(0);
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
-
-  const bannerSlides = HERO_SLIDES.slice(0, 4);
 
   useEffect(() => {
     let active = true;
@@ -71,13 +68,6 @@ export function HomePage() {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setHeroSlide((prev) => (prev + 1) % bannerSlides.length);
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, [bannerSlides.length]);
 
   const handleSwap = () => {
     setOrigin(destination);
@@ -112,56 +102,32 @@ export function HomePage() {
     <div className="bg-white">
       {/* 1. OVERLAPPING HERO BANNER + SIGNATURE DOUBLE-FRAME BOOKING CARD */}
       <section className="mx-auto max-w-[1128px] px-4 pb-12">
-        {/* Hero Banner straddling the bottom of the crimson header */}
-        <div className="relative -mt-12 h-[200px] overflow-hidden rounded-2xl bg-[#1a1a1a] shadow-[0_8px_24px_rgba(0,0,0,0.18)] sm:h-[260px] lg:-mt-[92px] lg:h-[310px]">
-          {bannerSlides.map((slide, idx) => (
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt={idx === 0 ? slide.alt : ''}
-              fetchPriority={idx === 0 ? 'high' : 'low'}
-              loading={idx === 0 ? 'eager' : 'lazy'}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
-                idx === heroSlide ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          ))}
-          <div
-            className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/25 to-black/65"
-            aria-hidden="true"
+        <div className="relative -mt-10 aspect-[2.75/1] w-full overflow-hidden rounded-2xl bg-[#1a0d0a] shadow-[0_10px_28px_rgba(0,0,0,0.2)] lg:-mt-[90px]">
+          <img
+            src="/images/hero-banner.jpg"
+            alt={t(
+              'Hải Hà Limousine — Đồng hành trên mọi nẻo đường · Quảng Bình Quan & Cầu Rồng Đà Nẵng',
+              'Hai Ha Limousine — Accompanying you on every journey · Quang Binh Quan & Da Nang Dragon Bridge',
+            )}
+            fetchPriority="high"
+            loading="eager"
+            className="block h-full w-full object-cover object-[50%_60%]"
           />
-
-          {/* Centered Slogan Banner matching tanquangdung.vn motif */}
-          <div className="relative z-10 flex h-full flex-col items-center justify-between px-4 py-5 text-center sm:py-7">
-            <div className="space-y-1.5">
-              <div className="inline-block rounded-full bg-[#B80812]/95 px-5 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md ring-1 ring-white/25 sm:px-7 sm:text-base">
-                ĐỒNG HÀNH TRÊN MỌI NẺO ĐƯỜNG
-              </div>
-              <p className="text-sm font-medium tracking-wide text-[#FFE9B8] drop-shadow sm:text-lg">
-                An toàn — Chất lượng — Tận tâm · Limousine 24 Cabin VIP
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <span className="rounded-full bg-black/55 px-4 py-1.5 text-xs font-semibold text-white backdrop-blur-xs sm:text-sm">
-                Quảng Bình ⇄ Quảng Trị ⇄ Huế ⇄ Đà Nẵng
-              </span>
-              <span className="rounded-full bg-[#F5232D] px-4 py-1.5 text-xs font-bold text-white shadow sm:text-sm">
-                Tổng đài: {COMPANY_INFO.hotline}
-              </span>
-            </div>
-          </div>
         </div>
 
         {/* Booking Search Widget */}
         <search>
           <form
             onSubmit={handleSearch}
-            aria-label="Tìm chuyến xe Hải Hà Limousine"
-            className="tqd-booking-card relative mt-8 rounded-2xl px-5 pt-5 pb-11 sm:px-7 sm:pt-6 sm:pb-12"
+            aria-label={t('Tìm chuyến xe Hải Hà Limousine', 'Search Hai Ha Limousine trips')}
+            className="tqd-booking-card relative mt-6 rounded-2xl px-5 pt-5 pb-11 sm:px-7 sm:pt-6 sm:pb-12"
           >
             {/* Row 1: One-way / Round-trip Radio Group */}
-            <div className="flex items-center gap-6" role="radiogroup" aria-label="Loại hành trình">
+            <div
+              className="flex items-center gap-6"
+              role="radiogroup"
+              aria-label={t('Loại hành trình', 'Trip type')}
+            >
               <label className="inline-flex cursor-pointer items-center gap-2 text-[15px]">
                 <input
                   type="radio"
@@ -178,7 +144,7 @@ export function HomePage() {
                       : 'font-normal text-[#111111]'
                   }
                 >
-                  Một chiều
+                  {t('Một chiều', 'One-way')}
                 </span>
               </label>
 
@@ -198,7 +164,7 @@ export function HomePage() {
                       : 'font-normal text-[#111111]'
                   }
                 >
-                  Khứ hồi
+                  {t('Khứ hồi', 'Round-trip')}
                 </span>
               </label>
             </div>
@@ -212,7 +178,7 @@ export function HomePage() {
                     htmlFor="booking-origin"
                     className="mb-1.5 ml-1 block text-sm font-medium text-[#111111]"
                   >
-                    Điểm đi
+                    {t('Điểm đi', 'Departure')}
                   </label>
                   <div className="relative">
                     <select
@@ -220,7 +186,7 @@ export function HomePage() {
                       name="origin"
                       value={origin}
                       onChange={(e) => setOrigin(e.target.value)}
-                      className="h-16 w-full appearance-none rounded-lg border border-[#DDE2E8] bg-white px-4 pr-9 text-base font-medium text-[#111111] transition-colors focus:border-[#F5232D] focus:ring-2 focus:ring-[#F5232D]/15 focus:outline-none sm:text-lg"
+                      className="h-16 w-full appearance-none rounded-lg border border-[#DDE2E8] bg-white px-4 text-base font-medium text-[#111111] transition-colors focus:border-[#F5232D] focus:ring-2 focus:ring-[#F5232D]/15 focus:outline-none sm:text-lg"
                     >
                       {STOP_LOCATIONS.map((loc) => (
                         <option key={loc} value={loc}>
@@ -228,18 +194,14 @@ export function HomePage() {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown
-                      className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[#637280]"
-                      aria-hidden="true"
-                    />
                   </div>
                 </div>
 
-                {/* Floating Circular Swap Button dead-center between Origin & Destination */}
+                {/* Floating Circular Swap Button */}
                 <button
                   type="button"
                   onClick={handleSwap}
-                  aria-label="Đổi điểm đi và điểm đến"
+                  aria-label={t('Đổi điểm đi và điểm đến', 'Swap departure and destination')}
                   className="z-10 mx-auto -my-1 flex h-9 w-9 items-center justify-center rounded-full border border-[#DDE2E8] bg-white text-[#F5232D] shadow-sm transition-transform hover:scale-105 hover:border-[#F5232D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D] sm:absolute sm:top-[46px] sm:left-1/2 sm:my-0 sm:-translate-x-1/2"
                 >
                   <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
@@ -250,7 +212,7 @@ export function HomePage() {
                     htmlFor="booking-destination"
                     className="mb-1.5 ml-1 block text-sm font-medium text-[#111111] sm:ml-4"
                   >
-                    Điểm đến
+                    {t('Điểm đến', 'Destination')}
                   </label>
                   <div className="relative">
                     <select
@@ -258,7 +220,7 @@ export function HomePage() {
                       name="destination"
                       value={destination}
                       onChange={(e) => setDestination(e.target.value)}
-                      className="h-16 w-full appearance-none rounded-lg border border-[#DDE2E8] bg-white px-4 pr-9 text-base font-medium text-[#111111] transition-colors focus:border-[#F5232D] focus:ring-2 focus:ring-[#F5232D]/15 focus:outline-none sm:pl-6 sm:text-lg"
+                      className="h-16 w-full appearance-none rounded-lg border border-[#DDE2E8] bg-white px-4 text-base font-medium text-[#111111] transition-colors focus:border-[#F5232D] focus:ring-2 focus:ring-[#F5232D]/15 focus:outline-none sm:pl-6 sm:text-lg"
                     >
                       {STOP_LOCATIONS.map((loc) => (
                         <option key={loc} value={loc}>
@@ -266,87 +228,46 @@ export function HomePage() {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown
-                      className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[#637280]"
-                      aria-hidden="true"
-                    />
                   </div>
                 </div>
               </div>
 
-              {/* Right Half: Departure Date (+ Return Date if round-trip) + Ticket Count */}
+              {/* Right Half: ListView DatePicker (+ Return Date if round-trip) + Ticket Count */}
               <div
                 className={`grid grid-cols-1 gap-3 ${
                   tripType === 'round-trip' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
                 }`}
               >
-                {/* Ngày đi */}
-                <div>
-                  <label
-                    htmlFor="booking-depart-date"
-                    className="mb-1.5 ml-1 block text-sm font-medium text-[#111111]"
-                  >
-                    Ngày đi
-                  </label>
-                  <div className="relative flex h-16 flex-col justify-center rounded-lg border border-[#DDE2E8] bg-white px-4 transition-colors focus-within:border-[#F5232D] focus-within:ring-2 focus-within:ring-[#F5232D]/15">
-                    <span className="text-base font-medium text-[#111111] tabular-nums sm:text-lg">
-                      {formatDateVi(travelDate)}
-                    </span>
-                    <span className="text-xs text-[#637280]">{getWeekdayVi(travelDate)}</span>
-                    <input
-                      id="booking-depart-date"
-                      name="travelDate"
-                      type="date"
-                      min={getTodayIso()}
-                      value={travelDate}
-                      onChange={(e) => setTravelDate(e.target.value)}
-                      aria-label="Chọn ngày đi"
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    />
-                  </div>
-                </div>
+                <DatePickerField
+                  id="booking-depart-date"
+                  label={t('Ngày đi', 'Departure date')}
+                  value={travelDate}
+                  minDate={getTodayIso()}
+                  showChevron={false}
+                  onChange={(next) => {
+                    setTravelDate(next);
+                    if (returnDate && returnDate < next) setReturnDate(next);
+                  }}
+                />
 
-                {/* Ngày về (when Khứ hồi is active) */}
                 {tripType === 'round-trip' && (
-                  <div>
-                    <label
-                      htmlFor="booking-return-date"
-                      className="mb-1.5 ml-1 block text-sm font-medium text-[#111111]"
-                    >
-                      Ngày về
-                    </label>
-                    <div className="relative flex h-16 flex-col justify-center rounded-lg border border-[#DDE2E8] bg-white px-4 transition-colors focus-within:border-[#F5232D] focus-within:ring-2 focus-within:ring-[#F5232D]/15">
-                      {returnDate ? (
-                        <>
-                          <span className="text-base font-medium text-[#111111] tabular-nums">
-                            {formatDateVi(returnDate)}
-                          </span>
-                          <span className="text-xs text-[#637280]">{getWeekdayVi(returnDate)}</span>
-                        </>
-                      ) : (
-                        <span className="text-sm text-[#637280]">Thêm ngày về</span>
-                      )}
-                      <input
-                        id="booking-return-date"
-                        name="returnDate"
-                        type="date"
-                        min={travelDate || getTodayIso()}
-                        value={returnDate}
-                        onChange={(e) => setReturnDate(e.target.value)}
-                        aria-label="Chọn ngày về"
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                      />
-                    </div>
-                  </div>
+                  <DatePickerField
+                    id="booking-return-date"
+                    label={t('Ngày về', 'Return date')}
+                    value={returnDate}
+                    minDate={travelDate || getTodayIso()}
+                    placeholder={t('Thêm ngày về', 'Add return date')}
+                    showChevron={false}
+                    onChange={setReturnDate}
+                  />
                 )}
 
-                {/* Số vé */}
                 <div>
                   <label
                     htmlFor="booking-ticket-count"
                     className="mb-1.5 ml-1 block text-sm font-medium text-[#111111]"
                   >
-                    Số vé
+                    {t('Số vé', 'Tickets')}
                   </label>
                   <div className="relative">
                     <select
@@ -375,7 +296,9 @@ export function HomePage() {
 
             {/* Row 3: Recent Searches */}
             <div className="mt-5">
-              <p className="mb-2.5 text-sm font-normal text-[#111111]">Tìm kiếm gần đây</p>
+              <p className="mb-2.5 text-sm font-normal text-[#111111]">
+                {t('Tìm kiếm gần đây', 'Recent searches')}
+              </p>
               <div className="flex flex-wrap gap-3">
                 {recentSearches.map((item) => (
                   <button
@@ -399,24 +322,24 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Floating Submit CTA Pill Straddling Bottom Edge */}
+            {/* Floating Submit CTA Pill */}
             <div className="absolute -bottom-6 left-1/2 z-10 -translate-x-1/2">
               <button
                 type="submit"
                 className="h-12 min-w-[240px] rounded-full bg-[#F5232D] px-16 text-base font-medium text-white shadow-[0_6px_18px_rgba(245,35,45,0.35)] transition-all hover:bg-[#D60B15] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D]"
               >
-                Tìm chuyến xe
+                {t('Tìm chuyến xe', 'Search Trips')}
               </button>
             </div>
           </form>
         </search>
       </section>
 
-      {/* 2. DỊCH VỤ NỔI BẬT (White BG, 3-Column Visual Banner Carousel) */}
+      {/* 2. DỊCH VỤ NỔI BẬT */}
       <section className="bg-white py-10">
         <div className="mx-auto max-w-[1128px] px-4">
           <h2 className="text-center text-[26px] leading-8 font-semibold tracking-tight text-[#D60B15] uppercase sm:text-[28px]">
-            DỊCH VỤ NỔI BẬT
+            {t('DỊCH VỤ NỔI BẬT', 'FEATURED SERVICES')}
           </h2>
 
           <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -442,15 +365,15 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. TUYẾN PHỔ BIẾN (Soft Blush #FFF7F5 BG, 3 Grouped Origin Cards) */}
+      {/* 3. TUYẾN PHỔ BIẾN */}
       <section className="w-full bg-[#FFF7F5] py-10">
         <div className="mx-auto max-w-[1128px] px-4">
           <div className="text-center">
             <h2 className="text-[26px] leading-8 font-semibold text-[#D60B15] uppercase sm:text-[28px]">
-              TUYẾN PHỔ BIẾN
+              {t('TUYẾN PHỔ BIẾN', 'POPULAR ROUTES')}
             </h2>
             <p className="mt-2 text-base font-normal text-[#4A4A4A]">
-              Được khách hàng tin tưởng và lựa chọn
+              {t('Được khách hàng tin tưởng và lựa chọn', 'Trusted and chosen by thousands of passengers')}
             </p>
           </div>
 
@@ -460,22 +383,22 @@ export function HomePage() {
                 key={group.id}
                 className="tqd-card-shadow overflow-hidden rounded-2xl border border-[#ECECEC] bg-white"
               >
-                {/* Top Photo Header */}
                 <div className="relative h-[140px] w-full overflow-hidden bg-neutral-900">
                   <img
                     src={group.image}
-                    alt={`Tuyến xe từ ${group.origin}`}
+                    alt={`${t('Tuyến xe từ', 'Routes from')} ${group.origin}`}
                     loading="lazy"
                     className="h-full w-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
                   <div className="absolute right-4 bottom-3 left-4 text-white">
-                    <span className="block text-sm font-normal text-white/90">Tuyến xe từ</span>
+                    <span className="block text-sm font-normal text-white/90">
+                      {t('Tuyến xe từ', 'Routes from')}
+                    </span>
                     <h3 className="text-xl font-bold leading-tight">{group.origin}</h3>
                   </div>
                 </div>
 
-                {/* Stacked Clickable Route Rows */}
                 <div className="divide-y divide-[#E5E7EB]">
                   {group.items.map((item) => (
                     <button
@@ -502,20 +425,25 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 4. ĐỒNG HÀNH CÙNG BẠN TRÊN MỌI HÀNH TRÌNH (White BG, 2-Column Split + Travel Illustration) */}
+      {/* 4. ĐỒNG HÀNH CÙNG BẠN TRÊN MỌI HÀNH TRÌNH */}
       <section className="bg-white py-12">
         <div className="mx-auto max-w-[1128px] px-4">
           <div className="text-center">
             <h2 className="text-[26px] leading-8 font-semibold text-[#D60B15] uppercase sm:text-[28px]">
-              ĐỒNG HÀNH CÙNG BẠN TRÊN MỌI HÀNH TRÌNH
+              {t(
+                'ĐỒNG HÀNH CÙNG BẠN TRÊN MỌI HÀNH TRÌNH',
+                'YOUR TRUSTED PARTNER ON EVERY ROAD',
+              )}
             </h2>
             <p className="mt-2 text-base font-normal text-[#4A4A4A]">
-              Đặt vé dễ dàng, lựa chọn đa dạng và trải nghiệm dịch vụ chất lượng trên mọi cung đường
+              {t(
+                'Đặt vé dễ dàng, lựa chọn đa dạng và trải nghiệm dịch vụ chất lượng trên mọi cung đường',
+                'Easy booking, flexible schedules, and 5-star cabin comfort on every route',
+              )}
             </p>
           </div>
 
           <div className="mt-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
-            {/* Left Column: 3 Feature Rows */}
             <div className="space-y-7">
               <div className="flex items-start gap-4">
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3EE] text-[#F57C00] ring-1 ring-[#FFE0D1]">
@@ -523,11 +451,13 @@ export function HomePage() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-semibold text-[#000000] lg:text-[28px] lg:leading-9">
-                    Dễ dàng đặt vé
+                    {t('Dễ dàng đặt vé', 'Effortless Booking')}
                   </h3>
                   <p className="mt-1 text-base leading-6 text-[#637280]">
-                    Đặt vé và trải nghiệm các dịch vụ của Hải Hà Limousine chỉ với vài thao tác đơn
-                    giản, chọn trực tiếp cabin yêu thích.
+                    {t(
+                      'Đặt vé và trải nghiệm các dịch vụ của Hải Hà Limousine chỉ với vài thao tác đơn giản, chọn trực tiếp cabin yêu thích.',
+                      'Book your Hai Ha Limousine journey in just a few clicks and pick your preferred private cabin.',
+                    )}
                   </p>
                 </div>
               </div>
@@ -538,11 +468,13 @@ export function HomePage() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-semibold text-[#000000] lg:text-[28px] lg:leading-9">
-                    Dịch vụ đa dạng
+                    {t('Dịch vụ đa dạng', 'Premium Amenities')}
                   </h3>
                   <p className="mt-1 text-base leading-6 text-[#637280]">
-                    Phục vụ mọi nhu cầu di chuyển của bạn với 24 phòng nằm riêng tư, trung chuyển
-                    miễn phí nội thành Đồng Hới và Đà Nẵng.
+                    {t(
+                      'Phục vụ mọi nhu cầu di chuyển của bạn với 24 phòng nằm riêng tư, trung chuyển miễn phí nội thành Đồng Hới và Đà Nẵng.',
+                      '24 private sleeper cabins with massage seats, personal LCD screens, and complimentary city shuttle pickup.',
+                    )}
                   </p>
                 </div>
               </div>
@@ -553,33 +485,34 @@ export function HomePage() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-semibold text-[#000000] lg:text-[28px] lg:leading-9">
-                    Thuận tiện và nhanh chóng
+                    {t('Thuận tiện và nhanh chóng', 'Punctual & Reliable')}
                   </h3>
                   <p className="mt-1 text-base leading-6 text-[#637280]">
-                    Hải Hà Limousine sẽ đưa bạn đi mọi nơi mọi lúc bạn muốn với lịch trình đúng giờ
-                    và chất lượng dịch vụ tốt nhất.
+                    {t(
+                      'Hải Hà Limousine sẽ đưa bạn đi mọi nơi mọi lúc bạn muốn với lịch trình đúng giờ và chất lượng dịch vụ tốt nhất.',
+                      'Strict departure schedules with zero roadside pickups for a smooth, timely journey every day.',
+                    )}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Right Column: Clean Flat Vector Travel Illustration matching reference */}
             <div className="flex justify-center">
               <svg
                 viewBox="0 0 440 280"
                 className="h-auto w-full max-w-[420px]"
                 role="img"
-                aria-label="Minh họa hành trình du lịch cùng Hải Hà Limousine"
+                aria-label={t(
+                  'Minh họa hành trình du lịch cùng Hải Hà Limousine',
+                  'Hai Ha Limousine journey illustration',
+                )}
               >
                 <ellipse cx="220" cy="145" rx="185" ry="118" fill="#EEF3FA" />
                 <circle cx="325" cy="72" r="24" fill="#FFD166" />
-                {/* Distant mountains */}
                 <path d="M55 215L145 105L225 215H55Z" fill="#B8C7DC" />
                 <path d="M165 215L265 88L375 215H165Z" fill="#9BB0CC" />
-                {/* Foreground hill */}
                 <path d="M35 230C115 170 295 165 405 230V245H35V230Z" fill="#2BB673" />
                 <path d="M35 238C155 200 285 200 405 238V248H35V238Z" fill="#1F9A5F" />
-                {/* Winding road */}
                 <path
                   d="M175 248C195 220 250 212 245 190C241 174 218 175 224 162"
                   stroke="#FFFFFF"
@@ -588,7 +521,6 @@ export function HomePage() {
                   fill="none"
                   opacity="0.9"
                 />
-                {/* Stylized Limousine Bus silhouette */}
                 <g transform="translate(155, 165)">
                   <rect x="0" y="10" width="132" height="44" rx="10" fill="#D60B15" />
                   <rect x="10" y="17" width="24" height="16" rx="3" fill="#FFF7F5" />
@@ -607,15 +539,15 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. TIN TỨC MỚI (Soft Blush #FFF7F5 BG, 3-Column News Cards) */}
+      {/* 5. TIN TỨC MỚI */}
       <section className="w-full border-b border-[#F3E5E2] bg-[#FFF7F5] py-10">
         <div className="mx-auto max-w-[1128px] px-4">
           <div className="text-center">
             <h2 className="text-[26px] leading-8 font-semibold text-[#D60B15] uppercase sm:text-[28px]">
-              TIN TỨC MỚI
+              {t('TIN TỨC MỚI', 'LATEST NEWS')}
             </h2>
             <p className="mt-2 text-base font-normal text-[#4A4A4A]">
-              Được khách hàng tin tưởng và lựa chọn
+              {t('Được khách hàng tin tưởng và lựa chọn', 'Updates, promotions, and travel announcements')}
             </p>
           </div>
 
@@ -653,7 +585,7 @@ export function HomePage() {
                       onClick={() => setSelectedArticle(article)}
                       className="font-semibold text-[#D60B15] hover:underline"
                     >
-                      Xem chi tiết →
+                      {t('Xem chi tiết →', 'Read more →')}
                     </button>
                   </div>
                 </div>

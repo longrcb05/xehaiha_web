@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   BedDouble,
-  Calendar,
   Check,
   CheckCircle2,
   Clock,
@@ -15,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
+import { useLanguage } from '../context/LanguageContext';
+import { DatePickerField } from './DatePickerField';
 import {
   formatDateVi,
   formatVnd,
@@ -41,6 +42,7 @@ export function BookingModal() {
     fetchTripOccupiedCabins,
     createBooking,
   } = useBooking();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -350,21 +352,15 @@ export function BookingModal() {
             {step === 1 && (
               <div className="space-y-5">
                 <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] p-4 sm:flex-row sm:items-center">
-                  <div className="flex items-center gap-3">
-                    <Calendar className="h-5 w-5 text-[#D60B15]" aria-hidden="true" />
-                    <div>
-                      <label htmlFor="booking-date" className="block text-xs font-semibold text-[#637280] uppercase">
-                        Ngày khởi hành
-                      </label>
-                      <input
-                        id="booking-date"
-                        type="date"
-                        min={getTodayIso()}
-                        value={travelDate}
-                        onChange={(e) => handleDateChange(e.target.value)}
-                        className="mt-1 rounded-lg border border-[#DDE2E8] bg-white px-3 py-1 text-sm font-medium text-[#111111] focus:border-[#F5232D] focus:outline-none"
-                      />
-                    </div>
+                  <div className="w-full sm:w-56">
+                    <DatePickerField
+                      id="booking-modal-date"
+                      label={t('Ngày khởi hành', 'Departure date')}
+                      compact
+                      value={travelDate}
+                      minDate={getTodayIso()}
+                      onChange={handleDateChange}
+                    />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-[#111111]">
@@ -456,7 +452,7 @@ export function BookingModal() {
                       required
                       autoComplete="tel"
                       enterKeyHint="next"
-                      placeholder="VD: 0905619619"
+                      placeholder="VD: 0905.619.619"
                       value={passengerPhone}
                       aria-invalid={Boolean(passengerErrors.phone)}
                       aria-describedby={passengerErrors.phone ? 'booking-phone-err' : undefined}
@@ -493,7 +489,7 @@ export function BookingModal() {
                       id="booking-note"
                       name="passengerNote"
                       rows={3}
-                      placeholder="VD: Đón tại đường Lê Lợi hoặc sân bay Đà Nẵng..."
+                      placeholder="VD: Đón tại 79 Đội Cung, P. Đồng Thuận hoặc sân bay Đà Nẵng..."
                       value={passengerNote}
                       onChange={(e) => setPassengerNote(e.target.value)}
                       className="w-full resize-y rounded-lg border border-[#DDE2E8] p-3.5 text-sm text-[#111111] focus:border-[#F5232D] focus:outline-none"
