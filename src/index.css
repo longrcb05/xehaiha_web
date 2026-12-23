@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Tight", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Inter Tight", system-ui, -apple-system, sans-serif;
+
+  /* Brand palette aligned with tanquangdung.vn reference */
+  --color-brand-primary: #F5232D;
+  --color-brand-crimson: #D60B15;
+  --color-brand-deep: #A8071A;
+  --color-brand-dark: #820014;
+  --color-brand-blush: #FFF7F5;
+  --color-brand-soft: #FFF1F0;
+  --color-brand-ink: #111111;
+  --color-brand-subtitle: #4A4A4A;
+  --color-brand-muted: #637280;
+  --color-brand-border: #DDE2E8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+    background-color: #ffffff;
+    color: #111111;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+}
+
+/* Header gradient matching tanquangdung.vn crimson header */
+.tqd-header-bg {
+  background: linear-gradient(180deg, #D60B15 0%, #B80812 58%, #9D060F 100%);
+}
+
+/* Signature double-frame booking card border & pale blush halo */
+.tqd-booking-card {
+  background: #ffffff;
+  border: 1px solid rgba(245, 35, 45, 0.45);
+  box-shadow:
+    0 0 0 8px rgba(245, 35, 45, 0.08),
+    0 6px 24px rgba(17, 17, 17, 0.06);
+}
+
+/* Route card elevation matching tanquangdung.vn */
+.tqd-card-shadow {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+/* Native Modal Dialog scroll lock & styling */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  max-width: min(92dvw, 56rem);
+  max-height: 90dvh;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+dialog::backdrop {
+  background: rgba(17, 17, 17, 0.65);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive Schedule Table using Container Queries */
+.schedule-table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.schedule-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-pickup: "Điểm đón";
+  --label-dropoff: "Điểm trả";
+  --label-vehicle: "Loại xe";
+  --label-seats: "Cabin trống";
+  --label-price: "Giá vé";
+  --label-action: "Đặt vé";
+}
+
+@container (width < 700px) {
+  .schedule-table,
+  .schedule-table thead,
+  .schedule-table tbody,
+  .schedule-table tr,
+  .schedule-table th,
+  .schedule-table td {
+    display: block;
+  }
+
+  .schedule-table thead {
+    display: none;
+  }
+
+  .schedule-table tbody tr {
+    margin-block-end: 0.875rem;
+    border-radius: 0.75rem;
+    border: 1px solid #E5E7EB;
+    background: #ffffff;
+    overflow: hidden;
+  }
+
+  .schedule-table tbody th[scope="row"] {
+    background: #FFF7F5;
+    color: #D60B15;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #FFE4E0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .schedule-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid #F3F4F6;
+    text-align: right;
+  }
+
+  .schedule-table tbody td:last-child {
+    border-bottom: 0;
+    justify-content: stretch;
+    padding: 0.75rem 1rem;
+  }
+
+  .schedule-table tbody td::before {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: #637280;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .schedule-table tbody td[data-col="pickup"]::before {
+    content: var(--label-pickup);
+  }
+  .schedule-table tbody td[data-col="dropoff"]::before {
+    content: var(--label-dropoff);
+  }
+  .schedule-table tbody td[data-col="vehicle"]::before {
+    content: var(--label-vehicle);
+  }
+  .schedule-table tbody td[data-col="seats"]::before {
+    content: var(--label-seats);
+  }
+  .schedule-table tbody td[data-col="price"]::before {
+    content: var(--label-price);
+  }
+  .schedule-table tbody td[data-col="action"]::before {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
