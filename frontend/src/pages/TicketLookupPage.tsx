@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BedDouble,
-  Bus,
   Calendar,
   CheckCircle2,
   Clock,
@@ -14,12 +13,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
+import { useLanguage } from '../context/LanguageContext';
 import { COMPANY_INFO, formatDateVi, formatVnd } from '../data/busData';
 import type { BookingTicket } from '../types';
 
 export function TicketLookupPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { tickets, findTickets, lookupTickets, cancelTicket } = useBooking();
+  const { t } = useLanguage();
 
   const initialCode = searchParams.get('code') || '';
   const [phoneInput, setPhoneInput] = useState('');
@@ -103,12 +104,12 @@ export function TicketLookupPage() {
             className="mx-auto max-w-[560px] space-y-4"
           >
             <h1 className="mb-6 text-center text-[22px] font-semibold text-[#D60B15] uppercase sm:text-2xl">
-              TRA CỨU THÔNG TIN ĐẶT VÉ
+              {t('TRA CỨU THÔNG TIN ĐẶT VÉ', 'TICKET BOOKING LOOKUP')}
             </h1>
 
             <div>
               <label htmlFor="lookup-phone" className="sr-only">
-                Số điện thoại
+                {t('Số điện thoại', 'Phone number')}
               </label>
               <input
                 id="lookup-phone"
@@ -116,7 +117,7 @@ export function TicketLookupPage() {
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel"
-                placeholder="Vui lòng nhập số điện thoại"
+                placeholder={t('Vui lòng nhập số điện thoại', 'Enter your phone number')}
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 className="h-11 w-full rounded-lg border border-[#E5E7EB] bg-white px-4 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none"
@@ -125,7 +126,7 @@ export function TicketLookupPage() {
 
             <div>
               <label htmlFor="lookup-code" className="sr-only">
-                Mã vé
+                {t('Mã vé', 'Ticket code')}
               </label>
               <input
                 id="lookup-code"
@@ -134,7 +135,7 @@ export function TicketLookupPage() {
                 autoCorrect="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                placeholder="Vui lòng nhập mã vé (VD: HH260315)"
+                placeholder={t('Vui lòng nhập mã vé (VD: HH260315)', 'Enter ticket code (e.g. HH260315)')}
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value)}
                 className="h-11 w-full rounded-lg border border-[#E5E7EB] bg-white px-4 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none"
@@ -147,7 +148,7 @@ export function TicketLookupPage() {
                 disabled={isSearching}
                 className="h-11 w-[220px] rounded-full bg-[#EBF1FB] text-sm font-medium text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D] disabled:opacity-60"
               >
-                {isSearching ? 'Đang tra cứu...' : 'Tra cứu'}
+                {isSearching ? t('Đang tra cứu...', 'Searching...') : t('Tra cứu', 'Lookup')}
               </button>
             </div>
 
@@ -230,8 +231,12 @@ export function TicketLookupPage() {
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/15">
-                          <Bus className="h-5 w-5" aria-hidden="true" />
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white p-1 shadow-xs">
+                          <img
+                            src={COMPANY_INFO.logoUrl}
+                            alt="Logo Hải Hà"
+                            className="h-full w-full object-contain"
+                          />
                         </span>
                         <div>
                           <p className="text-[11px] font-medium tracking-widest text-white/85 uppercase">

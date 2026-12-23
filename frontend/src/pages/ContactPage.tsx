@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail } from 'lucide-react';
 import { COMPANY_INFO } from '../data/busData';
+import { useLanguage } from '../context/LanguageContext';
 import { api, ApiError } from '../services/api';
 
 interface FormErrors {
@@ -10,7 +11,8 @@ interface FormErrors {
 }
 
 export function ContactPage() {
-  const [branch, setBranch] = useState('Văn phòng Đồng Hới – Quảng Trị');
+  const { t } = useLanguage();
+  const [branch, setBranch] = useState('Văn phòng 79 Đội Cung, P. Đồng Thuận – Quảng Trị');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -29,7 +31,7 @@ export function ContactPage() {
     if (field === 'phone') {
       const digits = trimmed.replace(/[\s.-]/g, '');
       if (!/^0\d{9,10}$/.test(digits)) {
-        return 'Số điện thoại không hợp lệ (VD: 0905619619).';
+        return 'Số điện thoại không hợp lệ (VD: 0905.619.619).';
       }
     }
     if (field === 'message' && trimmed.length < 8) {
@@ -94,7 +96,7 @@ export function ContactPage() {
           {/* Left Column (1/3): Company Info */}
           <div className="space-y-4 lg:col-span-4">
             <h1 className="text-lg font-bold tracking-tight text-[#111111] uppercase">
-              LIÊN HỆ VỚI CHÚNG TÔI
+              {t('LIÊN HỆ VỚI CHÚNG TÔI', 'CONTACT US')}
             </h1>
 
             <p className="flex items-center gap-2 text-sm font-medium text-[#111111]">
@@ -105,7 +107,7 @@ export function ContactPage() {
             </p>
 
             <h2 className="text-base font-semibold leading-snug text-[#D60B15] uppercase">
-              NHÀ XE {COMPANY_INFO.brandName} — TUYẾN QUẢNG BÌNH – ĐÀ NẴNG
+              {COMPANY_INFO.businessName}
             </h2>
 
             <dl className="space-y-2 text-[15px] leading-6">
@@ -114,10 +116,18 @@ export function ContactPage() {
                 <dd className="inline text-[#111111]">{COMPANY_INFO.address}</dd>
               </div>
               <div>
-                <dt className="inline text-[#637280]">Điện thoại: </dt>
+                <dt className="inline text-[#637280]">Tổng đài đặt vé &amp; CSKH: </dt>
                 <dd className="inline font-medium text-[#111111] tabular-nums">
                   <a href={`tel:${COMPANY_INFO.hotlineRaw}`} className="hover:text-[#D60B15]">
                     {COMPANY_INFO.hotline}
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt className="inline text-[#637280]">Hotline: </dt>
+                <dd className="inline font-semibold text-[#F5232D] tabular-nums">
+                  <a href={`tel:${COMPANY_INFO.hotlineSecondaryRaw}`}>
+                    {COMPANY_INFO.hotlineSecondary}
                   </a>
                 </dd>
               </div>
@@ -127,12 +137,6 @@ export function ContactPage() {
                   <a href={`mailto:${COMPANY_INFO.email}`} className="hover:text-[#D60B15]">
                     {COMPANY_INFO.email}
                   </a>
-                </dd>
-              </div>
-              <div>
-                <dt className="inline text-[#637280]">Hotline 24/7: </dt>
-                <dd className="inline font-semibold text-[#F5232D] tabular-nums">
-                  <a href={`tel:${COMPANY_INFO.hotlineRaw}`}>{COMPANY_INFO.hotline}</a>
                 </dd>
               </div>
             </dl>
@@ -155,7 +159,7 @@ export function ContactPage() {
             <div className="mb-4 flex items-center gap-2.5 text-[#D60B15]">
               <Mail className="h-6 w-6" aria-hidden="true" />
               <h2 id="contact-form-heading" className="text-lg font-semibold">
-                Gửi thông tin liên hệ đến chúng tôi
+                {t('Gửi thông tin liên hệ đến chúng tôi', 'Send us a message')}
               </h2>
             </div>
 
@@ -194,8 +198,8 @@ export function ContactPage() {
                       onChange={(e) => setBranch(e.target.value)}
                       className="h-11 w-full rounded-lg border border-[#E5E7EB] bg-white px-3.5 text-sm text-[#111111] focus:border-[#F5232D] focus:outline-none"
                     >
-                      <option value="Văn phòng Đồng Hới – Quảng Trị">
-                        Văn phòng Đồng Hới – Quảng Trị
+                      <option value="Văn phòng 79 Đội Cung, P. Đồng Thuận – Quảng Trị">
+                        Văn phòng 79 Đội Cung, P. Đồng Thuận – Quảng Trị
                       </option>
                       <option value="Điểm đón Nhân Trạch – Quang Phú">
                         Điểm đón Nhân Trạch – Quang Phú
@@ -356,7 +360,7 @@ export function ContactPage() {
                     disabled={isSubmitting}
                     className="h-11 min-w-[190px] rounded-full bg-[#F5232D] px-10 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#D60B15] disabled:opacity-65"
                   >
-                    {isSubmitting ? 'Đang gửi...' : 'Gửi'}
+                    {isSubmitting ? t('Đang gửi...', 'Sending...') : t('Gửi', 'Send')}
                   </button>
                 </div>
               </form>

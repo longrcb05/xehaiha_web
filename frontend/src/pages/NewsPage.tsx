@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { Calendar } from 'lucide-react';
 import { NewsModal } from '../components/NewsModal';
 import { NEWS_ARTICLES } from '../data/busData';
+import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/api';
 import type { NewsArticle } from '../types';
 
 export function NewsPage() {
+  const { t } = useLanguage();
   const [articles, setArticles] = useState<NewsArticle[]>(NEWS_ARTICLES);
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
 
@@ -29,11 +31,13 @@ export function NewsPage() {
       <div className="mx-auto max-w-[1128px] px-4">
         <div className="mb-8 text-center">
           <h1 className="text-[26px] font-semibold text-[#D60B15] uppercase sm:text-[28px]">
-            TIN TỨC &amp; SỰ KIỆN
+            {t('TIN TỨC & SỰ KIỆN', 'NEWS & EVENTS')}
           </h1>
           <p className="mt-2 text-base text-[#4A4A4A]">
-            Cập nhật thông báo lịch trình, ưu đãi vé khứ hồi và cẩm nang hành trình cùng Hải Hà
-            Limousine
+            {t(
+              'Cập nhật thông báo lịch trình, ưu đãi vé khứ hồi và cẩm nang hành trình cùng Hải Hà Limousine',
+              'Latest route schedules, promotions, and travel guides from Hai Ha Limousine',
+            )}
           </p>
         </div>
 
@@ -74,7 +78,7 @@ export function NewsPage() {
                   onClick={() => setSelectedArticle(article)}
                   className="mt-5 inline-flex min-h-10 w-full items-center justify-center rounded-full bg-[#FFF1F0] px-4 py-2 text-sm font-medium text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white"
                 >
-                  Đọc tiếp chi tiết
+                  {t('Đọc tiếp chi tiết', 'Read full article')}
                 </button>
               </div>
             </article>

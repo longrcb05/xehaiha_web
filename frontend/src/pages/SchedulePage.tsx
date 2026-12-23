@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Calendar, Search } from 'lucide-react';
+import { ArrowLeftRight, Search } from 'lucide-react';
 import { formatDateVi, formatVnd, getTodayIso } from '../data/busData';
 import { useBooking } from '../context/BookingContext';
+import { useLanguage } from '../context/LanguageContext';
+import { DatePickerField } from '../components/DatePickerField';
 import type { ScheduleTrip } from '../types';
 
 export function SchedulePage() {
   const [searchParams] = useSearchParams();
   const { trips, openBooking, getOccupiedCabins } = useBooking();
+  const { t } = useLanguage();
 
   const [originQuery, setOriginQuery] = useState<string>(searchParams.get('origin') || '');
   const [destQuery, setDestQuery] = useState<string>(searchParams.get('destination') || '');
@@ -46,7 +49,7 @@ export function SchedulePage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] bg-[#FFF7F5] px-5 py-2.5">
           <span className="text-sm font-semibold text-[#D60B15]">{groupTitle}</span>
           <span className="text-xs font-medium text-[#637280]">
-            Ngày {formatDateVi(selectedDate)} · {trips.length} chuyến
+            {t('Ngày', 'Date')} {formatDateVi(selectedDate)} · {trips.length} {t('chuyến', 'trips')}
           </span>
         </div>
 
@@ -77,7 +80,7 @@ export function SchedulePage() {
                         {trip.pickupPoint} – {trip.direction === 'qb-dn' ? 'Đà Nẵng' : 'Đồng Hới'}
                       </span>
                       <span className="mt-0.5 block text-xs font-normal text-[#637280] tabular-nums">
-                        Khởi hành: <strong className="text-[#111111]">{trip.departureTime}</strong> (Đến ~{trip.arrivalEstimate})
+                        {t('Khởi hành:', 'Depart:')} <strong className="text-[#111111]">{trip.departureTime}</strong> ({t('Đến', 'Arr')} ~{trip.arrivalEstimate})
                       </span>
                     </th>
                     <td data-col="pickup" className="px-4 py-4 text-sm text-[#111111]">
@@ -113,7 +116,7 @@ export function SchedulePage() {
                         onClick={() => openBooking(trip, selectedDate)}
                         className="inline-flex min-h-9 w-full items-center justify-center rounded-full bg-[#F5232D] px-5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#D60B15] disabled:cursor-not-allowed disabled:bg-neutral-300 md:w-auto"
                       >
-                        {available === 0 ? 'Hết cabin' : 'Chọn cabin'}
+                        {available === 0 ? t('Hết cabin', 'Sold out') : t('Chọn cabin', 'Select cabin')}
                       </button>
                     </td>
                   </tr>
@@ -139,9 +142,11 @@ export function SchedulePage() {
                   aria-hidden="true"
                 />
                 <input
+                  id="schedule-origin-filter"
+                  name="origin"
                   type="search"
-                  aria-label="Nhập điểm đi"
-                  placeholder="Nhập điểm đi (VD: Đồng Hới, Nhân Trạch...)"
+                  aria-label={t('Nhập điểm đi', 'Enter departure')}
+                  placeholder={t('Nhập điểm đi (VD: Đồng Hới, Nhân Trạch...)', 'Departure (e.g. Dong Hoi, Nhan Trach...)')}
                   value={originQuery}
                   onChange={(e) => setOriginQuery(e.target.value)}
                   className="h-11 w-full rounded-full border border-[#DDE2E8] bg-white pr-5 pl-11 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none"
@@ -151,7 +156,7 @@ export function SchedulePage() {
               <button
                 type="button"
                 onClick={handleSwap}
-                aria-label="Đổi điểm đi và điểm đến"
+                aria-label={t('Đổi điểm đi và điểm đến', 'Swap departure and destination')}
                 className="z-10 mx-auto -my-1 flex h-8 w-8 items-center justify-center rounded-full border border-[#DDE2E8] bg-white text-[#F5232D] shadow-xs transition-transform hover:scale-105 sm:absolute sm:top-1/2 sm:left-1/2 sm:my-0 sm:-translate-x-1/2 sm:-translate-y-1/2"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -163,9 +168,11 @@ export function SchedulePage() {
                   aria-hidden="true"
                 />
                 <input
+                  id="schedule-dest-filter"
+                  name="destination"
                   type="search"
-                  aria-label="Nhập điểm đến"
-                  placeholder="Nhập điểm đến (VD: Đà Nẵng, Đồng Hới...)"
+                  aria-label={t('Nhập điểm đến', 'Enter destination')}
+                  placeholder={t('Nhập điểm đến (VD: Đà Nẵng, Đồng Hới...)', 'Destination (e.g. Da Nang, Dong Hoi...)')}
                   value={destQuery}
                   onChange={(e) => setDestQuery(e.target.value)}
                   className="h-11 w-full rounded-full border border-[#DDE2E8] bg-white pr-5 pl-11 text-sm text-[#111111] placeholder:text-[#9CA3AF] focus:border-[#F5232D] focus:outline-none sm:pl-12"
@@ -173,18 +180,15 @@ export function SchedulePage() {
               </div>
             </div>
 
-            <div className="relative w-full md:w-48">
-              <Calendar
-                className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-[#D60B15]"
-                aria-hidden="true"
-              />
-              <input
-                type="date"
-                aria-label="Chọn ngày khởi hành"
-                min={getTodayIso()}
+            <div className="w-full md:w-52">
+              <DatePickerField
+                id="schedule-date-picker"
+                label=""
+                compact
+                align="right"
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-11 w-full rounded-full border border-[#DDE2E8] bg-white pr-4 pl-10 text-sm font-medium text-[#111111] focus:border-[#F5232D] focus:outline-none"
+                minDate={getTodayIso()}
+                onChange={setSelectedDate}
               />
             </div>
           </div>
@@ -192,13 +196,13 @@ export function SchedulePage() {
 
         {/* Rounded Column Header Bar matching /lich-trinh screenshot (Desktop) */}
         <div className="mb-4 hidden grid-cols-12 items-center rounded-xl border border-[#E5E7EB] bg-white px-5 py-3.5 text-sm font-semibold text-[#111111] lg:grid">
-          <div className="col-span-3">Tuyến xe</div>
-          <div className="col-span-2">Điểm đón</div>
-          <div className="col-span-2">Điểm trả</div>
-          <div className="col-span-2">Loại xe</div>
-          <div className="col-span-1">Cabin</div>
-          <div className="col-span-1">Giá vé</div>
-          <div className="col-span-1 text-right">Đặt vé</div>
+          <div className="col-span-3">{t('Tuyến xe', 'Route')}</div>
+          <div className="col-span-2">{t('Điểm đón', 'Pickup')}</div>
+          <div className="col-span-2">{t('Điểm trả', 'Drop-off')}</div>
+          <div className="col-span-2">{t('Loại xe', 'Vehicle')}</div>
+          <div className="col-span-1">{t('Cabin', 'Cabins')}</div>
+          <div className="col-span-1">{t('Giá vé', 'Fare')}</div>
+          <div className="col-span-1 text-right">{t('Đặt vé', 'Book')}</div>
         </div>
 
         {/* Grouped Route Cards */}
@@ -220,8 +224,8 @@ export function SchedulePage() {
           </div>
         ) : (
           <>
-            {renderGroupCard('Tuyến Quảng Bình → Đà Nẵng', qbToDn)}
-            {renderGroupCard('Tuyến Đà Nẵng → Quảng Bình', dnToQb)}
+            {renderGroupCard(t('Tuyến Quảng Bình → Đà Nẵng', 'Quang Binh → Da Nang'), qbToDn)}
+            {renderGroupCard(t('Tuyến Đà Nẵng → Quảng Bình', 'Da Nang → Quang Binh'), dnToQb)}
           </>
         )}
       </div>
