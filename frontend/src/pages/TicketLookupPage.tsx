@@ -19,12 +19,13 @@ import type { BookingTicket } from '../types';
 
 export function TicketLookupPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { tickets, findTickets, cancelTicket } = useBooking();
+  const { tickets, findTickets, lookupTickets, cancelTicket } = useBooking();
 
   const initialCode = searchParams.get('code') || '';
   const [phoneInput, setPhoneInput] = useState('');
   const [codeInput, setCodeInput] = useState(initialCode);
   const [hasSearched, setHasSearched] = useState(Boolean(initialCode));
+  const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<BookingTicket[]>(() =>
     initialCode ? findTickets(initialCode) : [],
   );
@@ -35,15 +36,18 @@ export function TicketLookupPage() {
     const codeParam = searchParams.get('code');
     if (codeParam) {
       setCodeInput(codeParam);
-      setResults(findTickets(codeParam));
       setHasSearched(true);
+      lookupTickets({ code: codeParam }).then(setResults);
     } else if (hasSearched) {
-      const term = codeInput.trim() || phoneInput.trim();
-      if (term) setResults(findTickets(term));
+      const termCode = codeInput.trim();
+      const termPhone = phoneInput.trim();
+      if (termCode || termPhone) {
+        lookupTickets({ code: termCode, phone: termPhone }).then(setResults);
+      }
     }
   }, [tickets, searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runLookup = (phoneVal: string, codeVal: string) => {
+  const runLookup = async (phoneVal: string, codeVal: string) => {
     const cleanPhone = phoneVal.trim();
     const cleanCode = codeVal.trim();
     setStatusMessage('');
@@ -56,40 +60,34 @@ export function TicketLookupPage() {
       return;
     }
 
-    const byCode = cleanCode ? findTickets(cleanCode) : [];
-    const byPhone = cleanPhone ? findTickets(cleanPhone) : [];
-
-    let matched: BookingTicket[];
-    if (cleanCode && cleanPhone) {
-      const codeSet = new Set(byCode.map((t) => t.ticketCode));
-      const both = byPhone.filter((t) => codeSet.has(t.ticketCode));
-      matched = both.length > 0 ? both : [...byCode, ...byPhone.filter((t) => !codeSet.has(t.ticketCode))];
-    } else {
-      matched = cleanCode ? byCode : byPhone;
+    setIsSearching(true);
+    try {
+      if (cleanCode) {
+        setSearchParams({ code: cleanCode });
+      } else {
+        setSearchParams({});
+      }
+      const matched = await lookupTickets({ phone: cleanPhone, code: cleanCode });
+      setResults(matched);
+      setHasSearched(true);
+    } finally {
+      setIsSearching(false);
     }
-
-    if (cleanCode) {
-      setSearchParams({ code: cleanCode });
-    } else {
-      setSearchParams({});
-    }
-    setResults(matched);
-    setHasSearched(true);
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    runLookup(phoneInput, codeInput);
+    void runLookup(phoneInput, codeInput);
   };
 
   const handleQuickChip = (ticketCode: string) => {
     setPhoneInput('');
     setCodeInput(ticketCode);
-    runLookup('', ticketCode);
+    void runLookup('', ticketCode);
   };
 
-  const handleConfirmCancel = (ticketCode: string) => {
-    cancelTicket(ticketCode);
+  const handleConfirmCancel = async (ticketCode: string) => {
+    await cancelTicket(ticketCode);
     setConfirmCancelCode(null);
     setStatusMessage(`Đã hủy thành công mã vé ${ticketCode}. Cabin đã được mở lại trên hệ thống.`);
   };
@@ -146,9 +144,10 @@ export function TicketLookupPage() {
             <div className="pt-2 text-center">
               <button
                 type="submit"
-                className="h-11 w-[220px] rounded-full bg-[#EBF1FB] text-sm font-medium text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D]"
+                disabled={isSearching}
+                className="h-11 w-[220px] rounded-full bg-[#EBF1FB] text-sm font-medium text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D] disabled:opacity-60"
               >
-                Tra cứu
+                {isSearching ? 'Đang tra cứu...' : 'Tra cứu'}
               </button>
             </div>
 

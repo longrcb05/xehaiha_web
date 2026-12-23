@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, Calendar, Search } from 'lucide-react';
-import { formatDateVi, formatVnd, getTodayIso, SCHEDULE_TRIPS } from '../data/busData';
+import { formatDateVi, formatVnd, getTodayIso } from '../data/busData';
 import { useBooking } from '../context/BookingContext';
 import type { ScheduleTrip } from '../types';
 
 export function SchedulePage() {
   const [searchParams] = useSearchParams();
-  const { openBooking, getOccupiedCabins } = useBooking();
+  const { trips, openBooking, getOccupiedCabins } = useBooking();
 
   const [originQuery, setOriginQuery] = useState<string>(searchParams.get('origin') || '');
   const [destQuery, setDestQuery] = useState<string>(searchParams.get('destination') || '');
@@ -24,7 +24,7 @@ export function SchedulePage() {
     const oq = originQuery.trim().toLowerCase();
     const dq = destQuery.trim().toLowerCase();
 
-    return SCHEDULE_TRIPS.filter((trip) => {
+    return trips.filter((trip) => {
       const routeOrigin =
         trip.direction === 'qb-dn' ? `quảng bình đồng hới ${trip.pickupPoint}` : `đà nẵng ${trip.pickupPoint}`;
       const routeDest =
@@ -34,7 +34,7 @@ export function SchedulePage() {
       const matchDest = !dq || routeDest.toLowerCase().includes(dq);
       return matchOrigin && matchDest;
     });
-  }, [originQuery, destQuery]);
+  }, [trips, originQuery, destQuery]);
 
   const qbToDn = filteredTrips.filter((t) => t.direction === 'qb-dn');
   const dnToQb = filteredTrips.filter((t) => t.direction === 'dn-qb');
