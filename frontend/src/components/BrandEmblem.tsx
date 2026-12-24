@@ -10,53 +10,64 @@ export function BrandEmblem({ variant, compact = false }: BrandEmblemProps) {
 
   if (resolvedVariant === 'mobile') {
     return (
-      <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 shadow-sm">
-        <img
-          src={COMPANY_INFO.logoUrl}
-          alt="Logo Hải Hà Limousine"
-          className="h-7 w-7 object-contain"
-        />
-        <span className="text-xs font-extrabold tracking-wide text-[#D60B15] uppercase">
-          Hải Hà
+      <div className="inline-flex items-center gap-2">
+        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-white p-0.5 shadow-xs">
+          <img
+            src={COMPANY_INFO.logoUrl}
+            alt="Logo Hải Hà Limousine"
+            className="h-full w-full object-contain"
+          />
         </span>
-      </div>
-    );
-  }
-
-  if (resolvedVariant === 'footer') {
-    return (
-      <div className="inline-flex items-center gap-2.5">
-        <img
-          src={COMPANY_INFO.logoUrl}
-          alt="Logo Hộ kinh doanh xe khách Hải Hà"
-          className="h-14 w-14 object-contain mix-blend-multiply"
-        />
-        <div className="flex flex-col leading-tight">
-          <span className="text-base font-extrabold tracking-wide text-[#D60B15] uppercase">
+        <div className="flex flex-col leading-none">
+          <span className="text-sm font-extrabold tracking-tight text-[#1c1917] uppercase">
             Hải Hà
           </span>
-          <span className="text-[11px] font-semibold tracking-[0.16em] text-[#637280] uppercase">
-            Limousine
+          <span className="mt-0.5 text-[8.5px] font-bold tracking-[0.04em] whitespace-nowrap text-[#991b1b] uppercase">
+            {COMPANY_INFO.slogan}
           </span>
         </div>
       </div>
     );
   }
 
-  // Desktop Header Notch (sits directly on the pure white centered shield notch)
+  if (resolvedVariant === 'footer') {
+    return (
+      <div className="inline-flex items-center gap-3">
+        <span className="flex h-13 w-13 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-md">
+          <img
+            src={COMPANY_INFO.logoUrl}
+            alt="Logo Hộ kinh doanh xe khách Hải Hà"
+            className="h-full w-full object-contain"
+          />
+        </span>
+        <div className="flex flex-col leading-tight">
+          <span className="text-xl font-extrabold tracking-tight text-white uppercase">
+            Hải Hà
+          </span>
+          <span className="mt-0.5 text-[11px] font-semibold tracking-[0.1em] text-red-300 uppercase">
+            {COMPANY_INFO.slogan}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // Desktop Sticky Glass Navbar Logo
   return (
     <div className="inline-flex items-center gap-2.5">
-      <img
-        src={COMPANY_INFO.logoUrl}
-        alt="Logo Hải Hà Limousine"
-        className="h-11 w-11 object-contain"
-      />
+      <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl border border-stone-200 bg-white p-0.5 shadow-xs">
+        <img
+          src={COMPANY_INFO.logoUrl}
+          alt="Logo Hải Hà Limousine"
+          className="h-full w-full object-contain"
+        />
+      </span>
       <div className="flex flex-col leading-none">
-        <span className="text-[17px] font-extrabold tracking-wide text-[#D60B15] uppercase">
-          HẢI HÀ
+        <span className="text-[18px] font-extrabold tracking-tight text-[#1c1917] uppercase">
+          Hải Hà
         </span>
-        <span className="mt-0.5 text-[10px] font-semibold tracking-[0.2em] text-[#4A4A4A] uppercase">
-          LIMOUSINE
+        <span className="mt-0.5 text-[9.5px] font-bold tracking-[0.06em] whitespace-nowrap text-[#991b1b] uppercase">
+          {COMPANY_INFO.slogan}
         </span>
       </div>
     </div>

@@ -1,20 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter Tight", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: "Inter Tight", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 
-  /* Brand palette aligned with tanquangdung.vn reference */
-  --color-brand-primary: #F5232D;
-  --color-brand-crimson: #D60B15;
-  --color-brand-deep: #A8071A;
-  --color-brand-dark: #820014;
-  --color-brand-blush: #FFF7F5;
-  --color-brand-soft: #FFF1F0;
-  --color-brand-ink: #111111;
-  --color-brand-subtitle: #4A4A4A;
-  --color-brand-muted: #637280;
-  --color-brand-border: #DDE2E8;
+  /* Harmonious Hải Hà Ruby Crimson + Warm Charcoal + Soft Ivory palette */
+  --color-sky-brand: #b91c1c;
+  --color-sky-brand-dark: #991b1b;
+  --color-sky-brand-deep: #7f1d1d;
+  --color-navy-ocean: #1c1917;
+  --color-amber-brand: #fbbf24;
+  --color-amber-price: #b45309;
+  --color-canvas: #fafaf9;
 }
 
 @layer base {
@@ -26,8 +23,8 @@
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
-    background-color: #ffffff;
-    color: #111111;
+    background-color: #fafaf9;
+    color: #1c1917;
   }
 
   input,
@@ -38,23 +35,134 @@
   }
 }
 
-/* Header gradient matching tanquangdung.vn crimson header */
-.tqd-header-bg {
-  background: linear-gradient(180deg, #D60B15 0%, #B80812 58%, #9D060F 100%);
+/* Refined Muted Ruby Crimson & Velvet Charcoal Gradients */
+.tl-sky-gradient {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
 }
 
-/* Signature double-frame booking card border & pale blush halo */
-.tqd-booking-card {
-  background: #ffffff;
-  border: 1px solid rgba(245, 35, 45, 0.45);
-  box-shadow:
-    0 0 0 8px rgba(245, 35, 45, 0.08),
-    0 6px 24px rgba(17, 17, 17, 0.06);
+.tl-navy-gradient {
+  background: linear-gradient(135deg, #2b181b 0%, #1c191b 100%);
 }
 
-/* Route card elevation matching tanquangdung.vn */
-.tqd-card-shadow {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+.tl-btn-sky {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
+  box-shadow: 0 8px 16px -4px rgba(153, 27, 27, 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.tl-btn-sky:hover {
+  filter: brightness(0.95);
+  box-shadow: 0 10px 22px -4px rgba(127, 29, 29, 0.36);
+  transform: translateY(-1px);
+}
+
+/* Calm Elevated Service Highlight Card with subtle warm shimmer */
+@keyframes dealGlowPulse {
+  0%,
+  100% {
+    box-shadow: 0 4px 16px rgba(28, 25, 23, 0.05);
+  }
+  50% {
+    box-shadow: 0 8px 24px rgba(153, 27, 27, 0.09);
+  }
+}
+
+@keyframes dealSweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  45%,
+  100% {
+    transform: translateX(260%) skewX(-24deg);
+  }
+}
+
+.deal-card-highlight {
+  position: relative;
+  overflow: hidden;
+  border: 1.5px solid #e7e5e4;
+  background: linear-gradient(180deg, #ffffff 0%, #fafaf9 100%);
+  animation: dealGlowPulse 4.2s ease-in-out infinite;
+  transition: transform 0.25s ease, border-color 0.25s ease;
+}
+
+.deal-card-highlight:hover {
+  transform: translateY(-3px);
+  border-color: #e5b8b8;
+}
+
+.deal-card-highlight::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.6) 50%,
+    transparent 100%
+  );
+  animation: dealSweep 6s ease-in-out infinite;
+}
+
+/* 5-Badge Sequential Zoom/Highlight Pulse inside Hero Search Bar */
+@keyframes seqZoom {
+  0%,
+  16%,
+  100% {
+    transform: scale(1);
+    color: #44403c;
+    background-color: #fafaf9;
+    border-color: #e7e5e4;
+  }
+  6%,
+  12% {
+    transform: scale(1.04);
+    color: #991b1b;
+    background-color: #fef2f2;
+    border-color: #f3c6c6;
+  }
+}
+
+.badge-anim-1 {
+  animation: seqZoom 10s ease-in-out infinite 0s;
+}
+.badge-anim-2 {
+  animation: seqZoom 10s ease-in-out infinite 2s;
+}
+.badge-anim-3 {
+  animation: seqZoom 10s ease-in-out infinite 4s;
+}
+.badge-anim-4 {
+  animation: seqZoom 10s ease-in-out infinite 6s;
+}
+.badge-anim-5 {
+  animation: seqZoom 10s ease-in-out infinite 8s;
+}
+
+/* Gentle bounce for floating phone CTA */
+@keyframes floatBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.float-phone-bounce {
+  animation: floatBounce 2.4s ease-in-out infinite;
+}
+
+/* Hide scrollbars cleanly on horizontal carousel */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Native Modal Dialog scroll lock & styling */
@@ -70,109 +178,25 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(17, 17, 17, 0.65);
+  background: rgba(28, 25, 27, 0.62);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Responsive Schedule Table using Container Queries */
-.schedule-table-wrapper {
-  overflow-x: auto;
-  max-inline-size: 100%;
-  container-type: inline-size;
-}
-
-.schedule-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  --label-pickup: "Điểm đón";
-  --label-dropoff: "Điểm trả";
-  --label-vehicle: "Loại xe";
-  --label-seats: "Cabin trống";
-  --label-price: "Giá vé";
-  --label-action: "Đặt vé";
-}
-
-@container (width < 700px) {
-  .schedule-table,
-  .schedule-table thead,
-  .schedule-table tbody,
-  .schedule-table tr,
-  .schedule-table th,
-  .schedule-table td {
-    display: block;
-  }
-
-  .schedule-table thead {
-    display: none;
-  }
-
-  .schedule-table tbody tr {
-    margin-block-end: 0.875rem;
-    border-radius: 0.75rem;
-    border: 1px solid #E5E7EB;
-    background: #ffffff;
-    overflow: hidden;
-  }
-
-  .schedule-table tbody th[scope="row"] {
-    background: #FFF7F5;
-    color: #D60B15;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid #FFE4E0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .schedule-table tbody td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.65rem 1rem;
-    border-bottom: 1px solid #F3F4F6;
-    text-align: right;
-  }
-
-  .schedule-table tbody td:last-child {
-    border-bottom: 0;
-    justify-content: stretch;
-    padding: 0.75rem 1rem;
-  }
-
-  .schedule-table tbody td::before {
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: #637280;
-    text-align: left;
-    flex-shrink: 0;
-  }
-
-  .schedule-table tbody td[data-col="pickup"]::before {
-    content: var(--label-pickup);
-  }
-  .schedule-table tbody td[data-col="dropoff"]::before {
-    content: var(--label-dropoff);
-  }
-  .schedule-table tbody td[data-col="vehicle"]::before {
-    content: var(--label-vehicle);
-  }
-  .schedule-table tbody td[data-col="seats"]::before {
-    content: var(--label-seats);
-  }
-  .schedule-table tbody td[data-col="price"]::before {
-    content: var(--label-price);
-  }
-  .schedule-table tbody td[data-col="action"]::before {
-    content: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .deal-card-highlight,
+  .deal-card-highlight::after,
+  .badge-anim-1,
+  .badge-anim-2,
+  .badge-anim-3,
+  .badge-anim-4,
+  .badge-anim-5,
+  .float-phone-bounce {
+    animation: none;
   }
 }

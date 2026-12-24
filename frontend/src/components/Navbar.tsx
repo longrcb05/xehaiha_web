@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Check, ChevronDown, Globe, Menu, PhoneCall, X } from 'lucide-react';
+import { Check, ChevronDown, Globe, Menu, PhoneCall, Ticket, X } from 'lucide-react';
 import { COMPANY_INFO } from '../data/busData';
 import { useLanguage, type Language } from '../context/LanguageContext';
 import { BrandEmblem } from './BrandEmblem';
@@ -14,15 +14,13 @@ export function Navbar() {
   const langMenuId = useId();
   const langRef = useRef<HTMLDivElement>(null);
 
-  const isHome = pathname === '/';
-
-  const navItems = [
-    { to: '/', label: t('TRANG CHỦ', 'HOME') },
-    { to: '/lichtrinh', label: t('LỊCH TRÌNH', 'SCHEDULES') },
-    { to: '/tracuu', label: t('TRA CỨU VÉ', 'TICKET LOOKUP') },
-    { to: '/tintuc', label: t('TIN TỨC', 'NEWS') },
-    { to: '/lienhe', label: t('LIÊN HỆ', 'CONTACT') },
-    { to: '/ve-chung-toi', label: t('VỀ CHÚNG TÔI', 'ABOUT US') },
+  const navItems: { to: string; label: string; external?: boolean }[] = [
+    { to: '/', label: t('Trang chủ', 'Home') },
+    { to: '/ve-chung-toi', label: t('Giới thiệu', 'About Us') },
+    { to: COMPANY_INFO.ticketLookupUrl, label: t('Tra cứu', 'Lookup'), external: true },
+    { to: '/lichtrinh', label: t('Đặt vé', 'Book Ticket') },
+    { to: '/tintuc', label: t('Tin tức', 'News') },
+    { to: '/lienhe', label: t('Liên hệ', 'Contact') },
   ];
 
   useEffect(() => {
@@ -59,14 +57,14 @@ export function Navbar() {
   const renderFlagBadge = (code: Language) =>
     code === 'vi' ? (
       <span
-        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#DA251D] text-[10px] text-[#FFFF00] ring-1 ring-white/40"
+        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#DA251D] text-[10px] text-[#FFFF00] ring-1 ring-gray-200"
         aria-hidden="true"
       >
         ★
       </span>
     ) : (
       <span
-        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1E3A8A] text-[9px] font-bold text-white ring-1 ring-white/40"
+        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1E3A8A] text-[9px] font-bold text-white ring-1 ring-gray-200"
         aria-hidden="true"
       >
         EN
@@ -74,28 +72,70 @@ export function Navbar() {
     );
 
   return (
-    <header
-      className={`tqd-header-bg relative w-full text-white ${
-        isHome ? 'min-h-[144px] lg:h-[220px]' : 'min-h-[68px] lg:h-[136px]'
-      }`}
-    >
-      {/* Signature centered white curved trapezoid shield notch (Desktop) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-1/2 hidden -translate-x-1/2 lg:block"
-      >
-        <svg width="296" height="60" viewBox="0 0 296 60" fill="none">
-          <path
-            d="M0 0H296L266 44C259.5 53.5 248.5 60 236 60H60C47.5 60 36.5 53.5 30 44L0 0Z"
-            fill="#FFFFFF"
-          />
-        </svg>
-      </div>
+    <header className="sticky top-0 z-40 w-full border-b border-gray-200/90 bg-white/95 shadow-[0_1px_10px_rgba(28,25,27,0.06)] backdrop-blur-md">
+      <div className="mx-auto flex h-[73px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        {/* Left: Brand Logo */}
+        <Link
+          to="/"
+          aria-label={`${COMPANY_INFO.brandName} — ${t('Trang chủ', 'Home')}`}
+          className="shrink-0 transition-transform hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b91c1c]"
+        >
+          <span className="hidden sm:inline-flex">
+            <BrandEmblem variant="header" />
+          </span>
+          <span className="inline-flex sm:hidden">
+            <BrandEmblem variant="mobile" />
+          </span>
+        </Link>
 
-      <div className="relative z-20 mx-auto max-w-[1128px] px-4">
-        {/* Desktop Top Utility Row */}
-        <div className="hidden h-[72px] items-center justify-between lg:flex">
-          {/* Left: Language Switcher (VI / EN) only */}
+        {/* Center: Clean Horizontal Navigation Links */}
+        <nav
+          aria-label={t('Điều hướng chính', 'Primary navigation')}
+          className="hidden items-center lg:flex"
+        >
+          <ul className="flex items-center gap-1 xl:gap-2">
+            {navItems.map((item) => {
+              const isCurrent =
+                !item.external &&
+                (item.to === '/' ? pathname === '/' : pathname.startsWith(item.to));
+              return (
+                <li key={item.to}>
+                  {item.external ? (
+                    <a
+                      href={item.to}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="relative rounded-xl px-2.5 py-2 text-[14px] font-semibold text-gray-600 transition-colors hover:bg-gray-50 hover:text-[#b91c1c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c] xl:px-3.5 xl:text-[15px]"
+                    >
+                      {item.label}
+                    </a>
+                  ) : (
+                    <Link
+                      to={item.to}
+                      aria-current={isCurrent ? 'page' : undefined}
+                      className={`relative rounded-xl px-2.5 py-2 text-[14px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c] xl:px-3.5 xl:text-[15px] ${
+                        isCurrent
+                          ? 'bg-red-50/90 font-bold text-[#991b1b]'
+                          : 'font-semibold text-gray-600 hover:bg-gray-50 hover:text-[#b91c1c]'
+                      }`}
+                    >
+                      {item.label}
+                      {isCurrent && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute right-3.5 bottom-0.5 left-3.5 h-0.5 rounded-full bg-[#b91c1c]"
+                        />
+                      )}
+                    </Link>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        {/* Right: Language Switcher (VI / EN) + Hotline / Quick CTA Pill */}
+        <div className="hidden items-center gap-2.5 lg:flex">
           <div ref={langRef} className="relative">
             <button
               type="button"
@@ -103,12 +143,14 @@ export function Navbar() {
               aria-expanded={langMenuOpen}
               aria-controls={langMenuId}
               aria-label={t('Chuyển đổi ngôn ngữ', 'Switch language')}
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-white/10 px-3 text-[13px] font-semibold text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-gray-700 transition-colors hover:border-red-200 hover:bg-red-50/70 hover:text-[#991b1b] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c]"
             >
               {renderFlagBadge(lang)}
               <span>{lang === 'vi' ? 'VI' : 'EN'}</span>
               <ChevronDown
-                className={`h-3.5 w-3.5 opacity-90 transition-transform ${langMenuOpen ? 'rotate-180' : ''}`}
+                className={`h-3.5 w-3.5 text-gray-500 transition-transform ${
+                  langMenuOpen ? 'rotate-180' : ''
+                }`}
                 aria-hidden="true"
               />
             </button>
@@ -117,7 +159,7 @@ export function Navbar() {
               <div
                 id={langMenuId}
                 role="menu"
-                className="absolute top-11 left-0 z-50 w-44 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white py-1.5 text-[#111111] shadow-xl"
+                className="absolute top-12 right-0 z-50 w-44 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1.5 text-gray-900 shadow-xl"
               >
                 {(
                   [
@@ -133,8 +175,8 @@ export function Navbar() {
                     onClick={() => handleSelectLanguage(option.code)}
                     className={`flex w-full items-center justify-between px-3.5 py-2 text-sm font-medium transition-colors ${
                       lang === option.code
-                        ? 'bg-[#FFF7F5] text-[#D60B15]'
-                        : 'text-[#111111] hover:bg-neutral-50'
+                        ? 'bg-red-50/90 font-semibold text-[#991b1b]'
+                        : 'text-gray-700 hover:bg-gray-50'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2">
@@ -142,7 +184,7 @@ export function Navbar() {
                       <span>{option.label}</span>
                     </span>
                     {lang === option.code && (
-                      <Check className="h-4 w-4 text-[#F5232D]" aria-hidden="true" />
+                      <Check className="h-4 w-4 text-[#b91c1c]" aria-hidden="true" />
                     )}
                   </button>
                 ))}
@@ -150,57 +192,27 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Center Emblem sitting inside the white trapezoid notch */}
-          <Link
-            to="/"
-            aria-label={`${COMPANY_INFO.brandName} — ${t('Trang chủ', 'Home')}`}
-            className="absolute top-1.5 left-1/2 -translate-x-1/2 transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
-          >
-            <BrandEmblem variant="header" />
-          </Link>
-
-          {/* Right White Pill Button (Hotline) */}
           <a
             href={`tel:${COMPANY_INFO.hotlineRaw}`}
-            className="inline-flex h-9 items-center gap-2.5 rounded-full bg-white px-4 text-sm font-semibold text-[#111111] shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="tl-btn-sky inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F5232D]/10 text-[#F5232D]">
-              <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
+            <PhoneCall className="h-4 w-4" aria-hidden="true" />
             <span className="tabular-nums">{COMPANY_INFO.hotline}</span>
           </a>
         </div>
 
-        {/* Desktop Centered Navigation Row */}
-        <nav
-          aria-label={t('Điều hướng chính', 'Primary navigation')}
-          className="hidden items-center justify-center pt-1 lg:flex"
-        >
-          <ul className="flex items-center justify-center gap-2">
-            {navItems.map((item) => {
-              const isCurrent =
-                item.to === '/' ? pathname === '/' : pathname.startsWith(item.to);
-              return (
-                <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    aria-current={isCurrent ? 'page' : undefined}
-                    className={`block min-w-[120px] px-3 pb-3 text-center text-sm tracking-wide uppercase transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-                      isCurrent
-                        ? 'border-b-4 border-white font-bold text-white'
-                        : 'border-b-4 border-transparent font-medium text-white/90 hover:text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        {/* Mobile Right Controls */}
+        <div className="flex items-center gap-2 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
+            aria-label={t('Chuyển sang Tiếng Anh', 'Switch to Vietnamese')}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-gray-700"
+          >
+            <Globe className="h-3.5 w-3.5 text-[#b91c1c]" aria-hidden="true" />
+            <span>{lang.toUpperCase()}</span>
+          </button>
 
-        {/* Mobile Header Row (< 1024px) */}
-        <div className="flex h-16 items-center justify-between lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
@@ -211,28 +223,13 @@ export function Navbar() {
                 ? t('Đóng menu điều hướng', 'Close navigation menu')
                 : t('Mở menu điều hướng', 'Open navigation menu')
             }
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 transition-colors hover:border-red-200 hover:text-[#991b1b] focus-visible:outline-2 focus-visible:outline-[#b91c1c]"
           >
             {mobileOpen ? (
-              <X className="h-6 w-6" aria-hidden="true" />
+              <X className="h-5 w-5" aria-hidden="true" />
             ) : (
-              <Menu className="h-6 w-6" aria-hidden="true" />
+              <Menu className="h-5 w-5" aria-hidden="true" />
             )}
-          </button>
-
-          <Link to="/" aria-label={`${COMPANY_INFO.brandName} — ${t('Trang chủ', 'Home')}`}>
-            <BrandEmblem variant="mobile" />
-          </Link>
-
-          {/* Compact mobile language toggle */}
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')}
-            aria-label={t('Chuyển sang Tiếng Anh', 'Switch to Vietnamese')}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-bold text-white"
-          >
-            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{lang.toUpperCase()}</span>
           </button>
         </div>
       </div>
@@ -241,39 +238,52 @@ export function Navbar() {
       {mobileOpen && (
         <div
           id={mobileMenuId}
-          className="relative z-30 border-t border-white/15 bg-white px-4 pt-3 pb-5 text-[#111111] shadow-xl lg:hidden"
+          className="border-t border-gray-100 bg-white px-4 pt-3 pb-5 text-gray-900 shadow-xl lg:hidden"
         >
           <ul className="space-y-1">
             {navItems.map((item) => {
               const isCurrent =
-                item.to === '/' ? pathname === '/' : pathname.startsWith(item.to);
+                !item.external &&
+                (item.to === '/' ? pathname === '/' : pathname.startsWith(item.to));
               return (
                 <li key={item.to}>
-                  <Link
-                    to={item.to}
-                    aria-current={isCurrent ? 'page' : undefined}
-                    className={`flex min-h-12 items-center justify-between rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
-                      isCurrent
-                        ? 'border-l-4 border-[#F5232D] bg-[#FFF7F5] text-[#D60B15]'
-                        : 'text-[#111111] hover:bg-neutral-100'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                  </Link>
+                  {item.external ? (
+                    <a
+                      href={item.to}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex min-h-11 items-center justify-between rounded-xl px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                    >
+                      <span>{item.label}</span>
+                    </a>
+                  ) : (
+                    <Link
+                      to={item.to}
+                      aria-current={isCurrent ? 'page' : undefined}
+                      className={`flex min-h-11 items-center justify-between rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors ${
+                        isCurrent
+                          ? 'bg-red-50/90 font-bold text-[#991b1b]'
+                          : 'text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                    </Link>
+                  )}
                 </li>
               );
             })}
           </ul>
 
           {/* Mobile Language Selector */}
-          <div className="mt-3 flex items-center gap-2 border-t border-neutral-100 pt-3">
+          <div className="mt-3 flex items-center gap-2 border-t border-gray-100 pt-3">
             <button
               type="button"
               onClick={() => setLang('vi')}
-              className={`flex-1 rounded-xl border py-2 text-xs font-semibold ${
+              className={`flex-1 rounded-xl border py-2 text-xs font-bold transition-colors ${
                 lang === 'vi'
-                  ? 'border-[#F5232D] bg-[#FFF7F5] text-[#D60B15]'
-                  : 'border-[#E5E7EB] text-[#637280]'
+                  ? 'border-[#b91c1c] bg-red-50 text-[#991b1b]'
+                  : 'border-gray-200 text-gray-600'
               }`}
             >
               Tiếng Việt (VI)
@@ -281,25 +291,30 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`flex-1 rounded-xl border py-2 text-xs font-semibold ${
+              className={`flex-1 rounded-xl border py-2 text-xs font-bold transition-colors ${
                 lang === 'en'
-                  ? 'border-[#F5232D] bg-[#FFF7F5] text-[#D60B15]'
-                  : 'border-[#E5E7EB] text-[#637280]'
+                  ? 'border-[#b91c1c] bg-red-50 text-[#991b1b]'
+                  : 'border-gray-200 text-gray-600'
               }`}
             >
               English (EN)
             </button>
           </div>
 
-          <div className="mt-3">
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Link
+              to="/lichtrinh"
+              className="tl-btn-sky flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-white"
+            >
+              <Ticket className="h-4 w-4" aria-hidden="true" />
+              <span>{t('Đặt vé ngay', 'Book Now')}</span>
+            </Link>
             <a
               href={`tel:${COMPANY_INFO.hotlineRaw}`}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#F5232D] px-4 py-3 text-sm font-semibold text-white"
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#1c191b] px-3 py-2.5 text-xs font-bold text-[#fbbf24]"
             >
               <PhoneCall className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {t('Tổng đài đặt vé & CSKH', 'Booking & Support')}: {COMPANY_INFO.hotline}
-              </span>
+              <span className="tabular-nums">{COMPANY_INFO.hotline}</span>
             </a>
           </div>
         </div>
