@@ -10,6 +10,7 @@ interface DatePickerFieldProps {
   placeholder?: string;
   onChange: (isoDate: string) => void;
   compact?: boolean;
+  variant?: 'default' | 'hero';
   align?: 'left' | 'right';
   showChevron?: boolean;
 }
@@ -45,6 +46,7 @@ export function DatePickerField({
   placeholder,
   onChange,
   compact = false,
+  variant = 'default',
   align = 'left',
   showChevron = true,
 }: DatePickerFieldProps) {
@@ -158,7 +160,7 @@ export function DatePickerField({
 
   // Calendar grid helper
   const calendarCells = useMemo(() => {
-    const firstDow = new Date(draftYear, draftMonth - 1, 1).getDay(); // 0=Sun..6=Sat
+    const firstDow = new Date(draftYear, draftMonth - 1, 1).getDay();
     const mondayOffset = firstDow === 0 ? 6 : firstDow - 1;
     const cells: (number | null)[] = [];
     for (let i = 0; i < mondayOffset; i++) cells.push(null);
@@ -191,12 +193,18 @@ export function DatePickerField({
     setDraftMonth(nextMonth);
   };
 
+  const isHero = variant === 'hero';
+
   return (
     <div ref={containerRef} className="relative">
       {label && (
         <label
           htmlFor={id}
-          className="mb-1.5 ml-1 block text-sm font-medium text-[#111111]"
+          className={
+            isHero
+              ? 'mb-1.5 ml-1 block text-[11px] font-extrabold tracking-wider text-gray-500 uppercase'
+              : 'mb-1.5 ml-1 block text-sm font-semibold text-gray-800'
+          }
         >
           {label}
         </label>
@@ -208,37 +216,51 @@ export function DatePickerField({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between border bg-white text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5232D] ${
+        className={`flex w-full items-center justify-between border bg-white text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b91c1c] ${
           compact
-            ? 'h-11 rounded-full border-[#DDE2E8] px-4 text-sm'
-            : 'h-16 rounded-lg border-[#DDE2E8] px-4'
-        } ${open ? 'border-[#F5232D] ring-2 ring-[#F5232D]/15' : 'hover:border-[#F5232D]/60'}`}
+            ? 'h-11 rounded-xl border-gray-200 px-3.5 text-sm'
+            : isHero
+              ? 'h-[60px] rounded-2xl border-gray-200 bg-gray-50/70 px-4 hover:bg-white'
+              : 'h-14 rounded-xl border-gray-200 px-4'
+        } ${
+          open
+            ? 'border-[#b91c1c] bg-white ring-2 ring-[#b91c1c]/20'
+            : 'border-stone-200 hover:border-stone-300'
+        }`}
       >
         <div className="min-w-0 flex-1">
           {formattedDisplay ? (
             compact ? (
-              <span className="flex items-center gap-2 font-medium text-[#111111] tabular-nums">
-                <Calendar className="h-4 w-4 shrink-0 text-[#D60B15]" aria-hidden="true" />
+              <span className="flex items-center gap-2 font-semibold text-gray-900 tabular-nums">
+                <Calendar className="h-4 w-4 shrink-0 text-[#b91c1c]" aria-hidden="true" />
                 <span>{formattedDisplay.dateStr}</span>
               </span>
             ) : (
-              <>
-                <span className="block text-base font-medium text-[#111111] tabular-nums sm:text-lg">
-                  {formattedDisplay.dateStr}
-                </span>
-                <span className="block text-xs text-[#637280]">{formattedDisplay.weekday}</span>
-              </>
+              <div className="flex items-center gap-2.5">
+                <Calendar className="h-4 w-4 shrink-0 text-[#b91c1c]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <span className="block truncate text-[15px] font-bold text-[#1c1917] tabular-nums">
+                    {formattedDisplay.dateStr}
+                  </span>
+                  <span className="block text-[11px] font-medium text-gray-500">
+                    {formattedDisplay.weekday}
+                  </span>
+                </div>
+              </div>
             )
           ) : (
-            <span className="text-sm text-[#637280]">
-              {placeholder || t('Chọn ngày', 'Select date')}
+            <span className="flex items-center gap-2 text-sm font-medium text-gray-400">
+              <Calendar className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+              <span className="truncate">{placeholder || t('Chọn ngày', 'Select date')}</span>
             </span>
           )}
         </div>
 
         {showChevron && (
           <ChevronDown
-            className={`h-4 w-4 shrink-0 text-[#637280] transition-transform ${open ? 'rotate-180 text-[#F5232D]' : ''}`}
+            className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${
+              open ? 'rotate-180 text-[#b91c1c]' : ''
+            }`}
             aria-hidden="true"
           />
         )}
@@ -248,21 +270,21 @@ export function DatePickerField({
         <div
           ref={panelRef}
           id={panelId}
-          className={`absolute z-50 mt-2 w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_14px_38px_rgba(0,0,0,0.16)] ${
+          className={`absolute z-50 mt-2 w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-[0_16px_42px_rgba(28,25,27,0.14)] ${
             align === 'right' ? 'right-0 left-auto' : 'left-0 right-auto'
           }`}
         >
           {/* Mode Switch + Quick Shortcuts */}
-          <div className="border-b border-[#F3F4F6] bg-[#FFF7F5] px-3.5 py-2.5">
+          <div className="border-b border-stone-200 bg-stone-50 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-[#FFE4E0]">
+              <div className="inline-flex rounded-xl bg-white p-0.5 ring-1 ring-stone-200">
                 <button
                   type="button"
                   onClick={() => setMode('listview')}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                     mode === 'listview'
-                      ? 'bg-[#F5232D] text-white'
-                      : 'text-[#637280] hover:text-[#111111]'
+                      ? 'bg-[#b91c1c] text-white'
+                      : 'text-gray-600 hover:text-[#1c1917]'
                   }`}
                 >
                   <List className="h-3.5 w-3.5" aria-hidden="true" />
@@ -271,10 +293,10 @@ export function DatePickerField({
                 <button
                   type="button"
                   onClick={() => setMode('calendar')}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                     mode === 'calendar'
-                      ? 'bg-[#F5232D] text-white'
-                      : 'text-[#637280] hover:text-[#111111]'
+                      ? 'bg-[#b91c1c] text-white'
+                      : 'text-gray-600 hover:text-[#1c1917]'
                   }`}
                 >
                   <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,7 +319,7 @@ export function DatePickerField({
                         onChange(targetIso);
                         setOpen(false);
                       }}
-                      className="rounded-full border border-[#FFCCC7] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#D60B15] transition-colors hover:bg-[#F5232D] hover:text-white"
+                      className="rounded-full border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#991b1b] transition-colors hover:border-[#b91c1c] hover:bg-[#b91c1c] hover:text-white"
                     >
                       {q.label}
                     </button>
@@ -310,7 +332,7 @@ export function DatePickerField({
           {/* MODE 1: 3-Column Scrollable ListView (Ngày / Tháng / Năm) */}
           {mode === 'listview' ? (
             <div className="p-3">
-              <div className="mb-2 grid grid-cols-3 gap-2 text-center text-[11px] font-bold tracking-wide text-[#637280] uppercase">
+              <div className="mb-2 grid grid-cols-3 gap-2 text-center text-[11px] font-extrabold tracking-wide text-gray-500 uppercase">
                 <span>{t('Ngày', 'Day')}</span>
                 <span>{t('Tháng', 'Month')}</span>
                 <span>{t('Năm', 'Year')}</span>
@@ -321,7 +343,7 @@ export function DatePickerField({
                 <div
                   role="listbox"
                   aria-label={t('Danh sách ngày', 'Day list')}
-                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-[#F3F4F6] bg-[#FAFAFA] p-1"
+                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-gray-100 bg-gray-50/70 p-1"
                 >
                   {days.map((d) => {
                     const disabled = isDateDisabled(draftYear, draftMonth, d);
@@ -334,12 +356,12 @@ export function DatePickerField({
                         aria-selected={selected}
                         disabled={disabled}
                         onClick={() => commitDate(draftYear, draftMonth, d, false)}
-                        className={`w-full rounded-lg py-1.5 text-center text-sm font-medium tabular-nums transition-colors ${
+                        className={`w-full rounded-lg py-1.5 text-center text-sm font-semibold tabular-nums transition-colors ${
                           disabled
-                            ? 'cursor-not-allowed text-[#D1D5DB]'
+                            ? 'cursor-not-allowed text-gray-300'
                             : selected
-                              ? 'bg-[#F5232D] font-bold text-white shadow-xs'
-                              : 'text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]'
+                              ? 'bg-[#b91c1c] font-bold text-white shadow-xs'
+                              : 'text-gray-800 hover:bg-red-50 hover:text-[#991b1b]'
                         }`}
                       >
                         {String(d).padStart(2, '0')}
@@ -352,7 +374,7 @@ export function DatePickerField({
                 <div
                   role="listbox"
                   aria-label={t('Danh sách tháng', 'Month list')}
-                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-[#F3F4F6] bg-[#FAFAFA] p-1"
+                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-gray-100 bg-gray-50/70 p-1"
                 >
                   {months.map((m) => {
                     const disabled =
@@ -366,12 +388,12 @@ export function DatePickerField({
                         aria-selected={selected}
                         disabled={disabled}
                         onClick={() => commitDate(draftYear, m, draftDay, false)}
-                        className={`w-full rounded-lg py-1.5 text-center text-sm font-medium transition-colors ${
+                        className={`w-full rounded-lg py-1.5 text-center text-sm font-semibold transition-colors ${
                           disabled
-                            ? 'cursor-not-allowed text-[#D1D5DB]'
+                            ? 'cursor-not-allowed text-gray-300'
                             : selected
-                              ? 'bg-[#F5232D] font-bold text-white shadow-xs'
-                              : 'text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]'
+                              ? 'bg-[#b91c1c] font-bold text-white shadow-xs'
+                              : 'text-gray-800 hover:bg-red-50 hover:text-[#991b1b]'
                         }`}
                       >
                         {monthLabel(m)}
@@ -384,7 +406,7 @@ export function DatePickerField({
                 <div
                   role="listbox"
                   aria-label={t('Danh sách năm', 'Year list')}
-                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-[#F3F4F6] bg-[#FAFAFA] p-1"
+                  className="relative h-52 space-y-1 overflow-y-auto rounded-xl border border-gray-100 bg-gray-50/70 p-1"
                 >
                   {years.map((y) => {
                     const selected = y === draftYear;
@@ -395,10 +417,10 @@ export function DatePickerField({
                         role="option"
                         aria-selected={selected}
                         onClick={() => commitDate(y, draftMonth, draftDay, false)}
-                        className={`w-full rounded-lg py-1.5 text-center text-sm font-medium tabular-nums transition-colors ${
+                        className={`w-full rounded-lg py-1.5 text-center text-sm font-semibold tabular-nums transition-colors ${
                           selected
-                            ? 'bg-[#F5232D] font-bold text-white shadow-xs'
-                            : 'text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]'
+                            ? 'bg-[#b91c1c] font-bold text-white shadow-xs'
+                            : 'text-gray-800 hover:bg-red-50 hover:text-[#991b1b]'
                         }`}
                       >
                         {y}
@@ -408,14 +430,14 @@ export function DatePickerField({
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-[#F3F4F6] pt-2.5">
-                <span className="text-xs font-semibold text-[#D60B15] tabular-nums">
+              <div className="mt-3 flex items-center justify-between border-t border-gray-100 pt-2.5">
+                <span className="text-xs font-bold text-[#b91c1c] tabular-nums">
                   {String(draftDay).padStart(2, '0')}/{String(draftMonth).padStart(2, '0')}/{draftYear}
                 </span>
                 <button
                   type="button"
                   onClick={() => commitDate(draftYear, draftMonth, draftDay, true)}
-                  className="rounded-full bg-[#F5232D] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#D60B15]"
+                  className="tl-btn-sky rounded-xl px-4 py-1.5 text-xs font-bold text-white"
                 >
                   {t('Xác nhận', 'Apply')}
                 </button>
@@ -429,24 +451,24 @@ export function DatePickerField({
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   aria-label={t('Tháng trước', 'Previous month')}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-gray-700 hover:bg-red-50 hover:text-[#991b1b]"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <span className="text-sm font-bold text-[#111111]">
+                <span className="text-sm font-extrabold text-[#1c1917]">
                   {monthLabel(draftMonth)} {draftYear}
                 </span>
                 <button
                   type="button"
                   onClick={() => shiftMonth(1)}
                   aria-label={t('Tháng sau', 'Next month')}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-gray-700 hover:bg-red-50 hover:text-[#991b1b]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="mb-1.5 grid grid-cols-7 text-center text-[11px] font-semibold text-[#637280]">
+              <div className="mb-1.5 grid grid-cols-7 text-center text-[11px] font-bold text-gray-500">
                 {weekHeaders.map((wh) => (
                   <span key={wh} className="py-1">
                     {wh}
@@ -467,12 +489,12 @@ export function DatePickerField({
                       type="button"
                       disabled={disabled}
                       onClick={() => commitDate(draftYear, draftMonth, dayNum, true)}
-                      className={`flex h-9 w-full items-center justify-center rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                      className={`flex h-9 w-full items-center justify-center rounded-lg text-xs font-semibold tabular-nums transition-colors ${
                         disabled
-                          ? 'cursor-not-allowed text-[#D1D5DB]'
+                          ? 'cursor-not-allowed text-gray-300'
                           : isSelected
-                            ? 'bg-[#F5232D] font-bold text-white shadow-xs'
-                            : 'text-[#111111] hover:bg-[#FFF1F0] hover:text-[#D60B15]'
+                            ? 'bg-[#b91c1c] font-bold text-white shadow-xs'
+                            : 'text-gray-800 hover:bg-red-50 hover:text-[#991b1b]'
                       }`}
                     >
                       {dayNum}

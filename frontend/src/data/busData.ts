@@ -6,13 +6,15 @@ export const COMPANY_INFO = {
   businessName: 'Hộ kinh doanh xe khách Hải Hà',
   representative: 'Nguyễn Nhật Hải',
   logoUrl: '/images/logo-haiha.jpg',
-  tagline: 'Hệ thống đặt vé xe Limousine 24 Cabin cao cấp — Phục vụ 24/7',
+  slogan: 'Tận tâm trên mọi hành trình',
+  tagline: 'Tận tâm trên mọi hành trình — Phục vụ 24/7',
   hotline: '0905.619.619',
   hotlineRaw: '0905619619',
   hotlineSecondary: '0777.88.7777',
   hotlineSecondaryRaw: '0777887777',
   facebookUrl: 'https://www.facebook.com/NhaXeHaiHa',
   zaloUrl: 'https://zalo.me/0905619619',
+  ticketLookupUrl: 'https://tracuuve.sbus.vn/',
   email: 'xehaihaqb@gmail.com',
   address: '79 Đội Cung, Phường Đồng Thuận, Tỉnh Quảng Trị',
   mapEmbedUrl:
@@ -32,17 +34,194 @@ export const STOP_LOCATIONS = [
   'Hồ Xá',
   'Gio Linh',
   'Đông Hà',
+  'Quảng Trị',
   'Thị Xã Quảng Trị',
   'Ngã 3 Long Hưng',
+  'Huế',
   'Đà Nẵng',
 ] as const;
+
+export type RouteZone = 'qb' | 'qt' | 'hue' | 'dn';
+
+export interface ResolvedSegment {
+  originLabel: string;
+  destinationLabel: string;
+  routeLabel: string;
+  direction: 'qb-dn' | 'dn-qb';
+  price: number;
+  meta: string;
+}
+
+const ZONE_KEYWORDS: { zone: RouteZone; canonical: string; keywords: string[] }[] = [
+  {
+    zone: 'qb',
+    canonical: 'Đồng Hới',
+    keywords: [
+      'quảng bình',
+      'quang binh',
+      'đồng hới',
+      'dong hoi',
+      'nhân trạch',
+      'nhan trach',
+      'quang phú',
+      'quang phu',
+      'lệ thủy',
+      'le thuy',
+      'dinh mười',
+      'dinh muoi',
+      'cam liên',
+      'cam lien',
+    ],
+  },
+  {
+    zone: 'qt',
+    canonical: 'Quảng Trị',
+    keywords: [
+      'quảng trị',
+      'quang tri',
+      'hồ xá',
+      'ho xa',
+      'đông hà',
+      'dong ha',
+      'thị xã quảng trị',
+      'thi xa quang tri',
+      'gio linh',
+      'sa lung',
+      'châu thị',
+      'chau thi',
+      'hiền lương',
+      'hien luong',
+      'long hưng',
+      'long hung',
+    ],
+  },
+  {
+    zone: 'hue',
+    canonical: 'Huế',
+    keywords: ['huế', 'hue'],
+  },
+  {
+    zone: 'dn',
+    canonical: 'Đà Nẵng',
+    keywords: ['đà nẵng', 'da nang'],
+  },
+];
+
+export function detectRouteZone(text: string): RouteZone | null {
+  const q = text.trim().toLowerCase();
+  if (!q) return null;
+  for (const entry of ZONE_KEYWORDS) {
+    if (entry.keywords.some((kw) => q.includes(kw) || kw.includes(q))) {
+      return entry.zone;
+    }
+  }
+  return null;
+}
+
+export function resolveSegmentPricing(
+  originText: string,
+  destinationText: string,
+): ResolvedSegment | null {
+  const originZone = detectRouteZone(originText);
+  const destZone = detectRouteZone(destinationText);
+  if (!originZone || !destZone || originZone === destZone) return null;
+
+  const cleanOrigin = originText.trim();
+  const cleanDest = destinationText.trim();
+
+  // North -> South (qb -> qt -> hue -> dn)
+  if (originZone === 'qb' && destZone === 'dn') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'qb-dn',
+      price: 350000,
+      meta: '270km - 5 giờ 30 phút',
+    };
+  }
+  if (originZone === 'qb' && destZone === 'hue') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'qb-dn',
+      price: 250000,
+      meta: '170km - 3 giờ 30 phút',
+    };
+  }
+  if (originZone === 'qt' && destZone === 'hue') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'qb-dn',
+      price: 180000,
+      meta: '75km - 1 giờ 30 phút',
+    };
+  }
+  if (originZone === 'qt' && destZone === 'dn') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'qb-dn',
+      price: 250000,
+      meta: '175km - 3 giờ 30 phút',
+    };
+  }
+
+  // South -> North (dn -> hue -> qt -> qb)
+  if (originZone === 'dn' && destZone === 'qb') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'dn-qb',
+      price: 350000,
+      meta: '270km - 5 giờ 30 phút',
+    };
+  }
+  if (originZone === 'dn' && destZone === 'qt') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'dn-qb',
+      price: 250000,
+      meta: '175km - 3 giờ 30 phút',
+    };
+  }
+  if (originZone === 'hue' && destZone === 'qt') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'dn-qb',
+      price: 180000,
+      meta: '75km - 1 giờ 30 phút',
+    };
+  }
+  if (originZone === 'hue' && destZone === 'qb') {
+    return {
+      originLabel: cleanOrigin,
+      destinationLabel: cleanDest,
+      routeLabel: `${cleanOrigin} → ${cleanDest}`,
+      direction: 'dn-qb',
+      price: 250000,
+      meta: '170km - 3 giờ 30 phút',
+    };
+  }
+
+  return null;
+}
 
 export const HERO_SLIDES = [
   { src: '/images/avata1.jpg', alt: 'Đội xe Hải Hà Limousine 24 Cabin sang trọng' },
   { src: '/images/avata2.jpg', alt: 'Nội thất phòng nằm riêng tư Hải Hà Limousine' },
   { src: '/images/avata3.jpg', alt: 'Hành trình êm ái tuyến Quảng Bình – Đà Nẵng' },
   { src: '/images/avata4.jpg', alt: 'Tiện nghi cabin cao cấp trên xe Hải Hà' },
-  { src: '/images/avata5.jpg', alt: 'Dịch vụ trung chuyển tận nơi tại Đà Nẵng và Đồng Hới' },
+  { src: '/images/avata5.jpg', alt: 'Dịch vụ trung chuyển tận nơi tại TP. Đồng Hới' },
   { src: '/images/avata6.jpg', alt: 'Không gian sạch sẽ, khử khuẩn tiêu chuẩn 5 sao' },
   { src: '/images/avata7.jpg', alt: 'Đội ngũ tài xế chuyên nghiệp Nhà Xe Hải Hà' },
   { src: '/images/avata8.jpg', alt: 'Chuyến xe đêm tiện nghi Quảng Bình – Đà Nẵng' },
@@ -58,8 +237,8 @@ export const FEATURED_SERVICES = [
   {
     id: 'trung-chuyen',
     image: '/images/avata5.jpg',
-    title: 'Đưa Đón Tận Nơi Miễn Phí',
-    subtitle: 'Nội thành Đồng Hới & trung tâm TP. Đà Nẵng',
+    title: 'Đưa Đón Tận Nơi TP. Đồng Hới',
+    subtitle: 'Có xe trung chuyển đón trả miễn phí nội thành TP. Đồng Hới',
   },
   {
     id: 'an-toan',
@@ -85,7 +264,7 @@ export const POPULAR_ROUTE_GROUPS: PopularRouteGroup[] = [
   {
     id: 'from-dong-hoi',
     origin: 'Đồng Hới',
-    image: '/images/avata1.jpg',
+    image: '/images/avata6.jpg',
     items: [
       {
         destination: 'Huế',
@@ -104,7 +283,7 @@ export const POPULAR_ROUTE_GROUPS: PopularRouteGroup[] = [
   {
     id: 'from-quang-tri',
     origin: 'Quảng Trị',
-    image: '/images/avata2.jpg',
+    image: '/images/avata7.jpg',
     items: [
       {
         destination: 'Huế',
@@ -123,7 +302,7 @@ export const POPULAR_ROUTE_GROUPS: PopularRouteGroup[] = [
   {
     id: 'from-da-nang',
     origin: 'Đà Nẵng',
-    image: '/images/avata3.jpg',
+    image: '/images/avata8.jpg',
     items: [
       {
         destination: 'Đồng Hới',
@@ -191,120 +370,234 @@ export const POPULAR_ROUTES: PopularRoute[] = [
 
 export const SCHEDULE_TRIPS: ScheduleTrip[] = [
   {
-    id: 'qb-dn-0930',
-    direction: 'qb-dn',
-    departureTime: '09:30',
-    arrivalEstimate: '15:00',
-    pickupPoint: 'Quang Phú',
-    dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
-    price: 350000,
-    totalCabins: 24,
-    defaultBookedCabins: ['A01', 'A02', 'A05', 'B02', 'B06'],
-  },
-  {
-    id: 'qb-dn-1000',
-    direction: 'qb-dn',
-    departureTime: '10:00',
-    arrivalEstimate: '16:00',
-    pickupPoint: 'Nhân Trạch',
-    dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
-    price: 350000,
-    totalCabins: 24,
-    defaultBookedCabins: ['A03', 'A04', 'B01', 'B04'],
-  },
-  {
     id: 'qb-dn-1100',
     direction: 'qb-dn',
+    plateNumber: '74H-022.22',
     departureTime: '11:00',
-    arrivalEstimate: '16:30',
+    arrivalEstimate: '15:30',
     pickupPoint: 'Bến xe Đồng Hới',
     dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
+    pickupStops: [
+      { location: 'Quang Phú', time: '09:00' },
+      { location: 'Nhân Trạch', time: '09:30' },
+      { location: 'Bến xe Đồng Hới', time: '11:00' },
+      { location: 'Hồ Xá', time: '11:50' },
+      { location: 'Đông Hà', time: '12:20' },
+    ],
+    vehicle: 'Limousine giường phòng 24 chỗ',
     price: 350000,
     totalCabins: 24,
-    defaultBookedCabins: ['A01', 'A06', 'A07', 'B03', 'B08', 'B10'],
-  },
-  {
-    id: 'qb-dn-1900',
-    direction: 'qb-dn',
-    departureTime: '19:00',
-    arrivalEstimate: '00:30',
-    pickupPoint: 'Quang Phú',
-    dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
-    price: 350000,
-    totalCabins: 24,
-    defaultBookedCabins: ['A02', 'A08', 'B05'],
-  },
-  {
-    id: 'qb-dn-1930',
-    direction: 'qb-dn',
-    departureTime: '19:30',
-    arrivalEstimate: '01:30',
-    pickupPoint: 'Nhân Trạch',
-    dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
-    price: 350000,
-    totalCabins: 24,
-    defaultBookedCabins: ['A01', 'A09', 'A10', 'B02', 'B07'],
+    defaultBookedCabins: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2'],
   },
   {
     id: 'qb-dn-2100',
     direction: 'qb-dn',
+    plateNumber: '73H-013.72',
     departureTime: '21:00',
-    arrivalEstimate: '02:30',
+    arrivalEstimate: '01:30',
     pickupPoint: 'Bến xe Đồng Hới',
     dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    vehicle: 'Limousine 24 Cabin',
+    pickupStops: [
+      { location: 'Quang Phú', time: '18:50' },
+      { location: 'Nhân Trạch', time: '19:00' },
+      { location: 'Bến xe Đồng Hới', time: '21:00' },
+      { location: 'Hồ Xá', time: '21:50' },
+      { location: 'Đông Hà', time: '22:20' },
+    ],
+    vehicle: 'Limousine giường phòng 24 chỗ',
     price: 350000,
     totalCabins: 24,
-    defaultBookedCabins: ['A03', 'A04', 'A11', 'B01', 'B09', 'B12'],
+    defaultBookedCabins: ['A7', 'B7'],
   },
   {
     id: 'dn-qb-1045',
     direction: 'dn-qb',
+    plateNumber: '73H-013.72',
     departureTime: '10:45',
-    arrivalEstimate: '16:15',
+    arrivalEstimate: '15:15',
     pickupPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    dropoffPoint: 'Bến Xe, Nội thành TP. Đồng Hới, Quang Phú, Nhân Trạch',
-    vehicle: 'Limousine 24 Cabin',
+    dropoffPoint: 'Bến Xe Đồng Hới & Trung chuyển TP. Đồng Hới',
+    pickupStops: [{ location: 'Bến Xe Trung tâm Đà Nẵng', time: '10:45' }],
+    vehicle: 'Limousine giường phòng 24 chỗ',
     price: 350000,
     totalCabins: 24,
-    defaultBookedCabins: ['A02', 'A05', 'B03', 'B06'],
+    defaultBookedCabins: ['A2', 'A5', 'B3', 'B6'],
   },
   {
     id: 'dn-qb-1630',
     direction: 'dn-qb',
+    plateNumber: '74H-022.22',
     departureTime: '16:30',
-    arrivalEstimate: '22:00',
+    arrivalEstimate: '21:00',
     pickupPoint: 'Bến Xe Trung tâm Đà Nẵng',
-    dropoffPoint: 'Bến Xe, Nội thành TP. Đồng Hới, Quang Phú, Nhân Trạch',
-    vehicle: 'Limousine 24 Cabin',
+    dropoffPoint: 'Bến Xe Đồng Hới & Trung chuyển TP. Đồng Hới',
+    pickupStops: [{ location: 'Bến Xe Trung tâm Đà Nẵng', time: '16:30' }],
+    vehicle: 'Limousine giường phòng 24 chỗ',
     price: 350000,
     totalCabins: 24,
-    defaultBookedCabins: ['A01', 'A04', 'A08', 'B02', 'B05', 'B11'],
+    defaultBookedCabins: ['A1', 'A4', 'A8', 'B2', 'B5', 'B11'],
   },
 ];
 
+export function resolveStopTimeForTrip(
+  trip: ScheduleTrip,
+  originText?: string,
+): { time: string; pickupLabel: string } {
+  const stops = trip.pickupStops ?? [];
+  const q = (originText || '').trim().toLowerCase();
+  if (q && stops.length > 0) {
+    const matched = stops.find((s) => {
+      const sl = s.location.toLowerCase();
+      return sl.includes(q) || q.includes(sl);
+    });
+    if (matched) return { time: matched.time, pickupLabel: matched.location };
+    if (q.includes('quảng trị') || q.includes('quang tri')) {
+      const hoXa = stops.find((s) => s.location === 'Hồ Xá');
+      const dongHa = stops.find((s) => s.location === 'Đông Hà');
+      if (hoXa && dongHa) {
+        return {
+          time: `${hoXa.time} / ${dongHa.time}`,
+          pickupLabel: 'Hồ Xá / Đông Hà (Quảng Trị)',
+        };
+      }
+    }
+  }
+  return { time: trip.departureTime, pickupLabel: trip.pickupPoint };
+}
+
 export const LOWER_DECK_CABINS = [
-  'A01', 'A02',
-  'A03', 'A04',
-  'A05', 'A06',
-  'A07', 'A08',
-  'A09', 'A10',
+  'A1', 'A2',
+  'A3', 'A4',
+  'A5', 'A6',
+  'A7', 'A8',
+  'A9', 'A10',
   'A11', 'A12',
 ];
 
 export const UPPER_DECK_CABINS = [
-  'B01', 'B02',
-  'B03', 'B04',
-  'B05', 'B06',
-  'B07', 'B08',
-  'B09', 'B10',
+  'B1', 'B2',
+  'B3', 'B4',
+  'B5', 'B6',
+  'B7', 'B8',
+  'B9', 'B10',
   'B11', 'B12',
 ];
+
+export interface StopPointOption {
+  id: string;
+  timeOffsetMinutes: number;
+  title: string;
+  address: string;
+  isPopular?: boolean;
+  isShuttle?: boolean;
+  mapQuery: string;
+}
+
+export function getPickupOptionsForTrip(trip: ScheduleTrip): StopPointOption[] {
+  if (trip.direction === 'qb-dn') {
+    const base: StopPointOption[] = [
+      {
+        id: 'shuttle-dh',
+        timeOffsetMinutes: -30,
+        title: 'Trung chuyển đón Thành phố Đồng Hới',
+        address: '79 Đội Cung, Phường Đồng Thuận, Tỉnh Quảng Trị (Đón tận nơi nội thành Đồng Hới)',
+        isPopular: true,
+        isShuttle: true,
+        mapQuery: '79 Đội Cung, Phường Đồng Thuận, Tỉnh Quảng Trị',
+      },
+      {
+        id: 'bx-dh',
+        timeOffsetMinutes: 0,
+        title: 'Bến xe Đồng Hới',
+        address: 'Bến xe Đồng Hới, Đường Nguyễn Hữu Cảnh, TP. Đồng Hới',
+        mapQuery: 'Bến xe Đồng Hới',
+      },
+    ];
+    if (trip.pickupPoint === 'Quang Phú' || trip.pickupPoint === 'Nhân Trạch') {
+      base.unshift({
+        id: 'custom-origin',
+        timeOffsetMinutes: 0,
+        title: `Điểm đón ${trip.pickupPoint}`,
+        address: `Đón trực tiếp tại khu vực ${trip.pickupPoint}, Quảng Bình`,
+        isPopular: true,
+        mapQuery: `${trip.pickupPoint}, Quảng Bình`,
+      });
+    }
+    return base;
+  }
+
+  return [
+    {
+      id: 'bx-dn',
+      timeOffsetMinutes: 0,
+      title: 'Bến xe trung tâm Đà Nẵng',
+      address: '185 Tôn Đức Thắng, Phường Hòa Minh, Liên Chiểu, Đà Nẵng',
+      isPopular: true,
+      mapQuery: 'Bến xe trung tâm Đà Nẵng',
+    },
+    {
+      id: 'shuttle-dn',
+      timeOffsetMinutes: -30,
+      title: 'Trung chuyển đón nội thành Đà Nẵng',
+      address: 'Quận Hải Châu, Thanh Khê, Sân bay Quốc tế & các bệnh viện lớn Đà Nẵng',
+      isShuttle: true,
+      mapQuery: 'Sân bay quốc tế Đà Nẵng',
+    },
+  ];
+}
+
+export function getDropoffOptionsForTrip(trip: ScheduleTrip): StopPointOption[] {
+  if (trip.direction === 'qb-dn') {
+    return [
+      {
+        id: 'drop-bx-dn',
+        timeOffsetMinutes: 0,
+        title: 'Bến xe trung tâm Đà Nẵng',
+        address: 'Bến xe trung tâm Đà Nẵng, Phường Hòa Minh, Liên Chiểu, Đà Nẵng',
+        isPopular: true,
+        mapQuery: 'Bến xe trung tâm Đà Nẵng',
+      },
+      {
+        id: 'drop-shuttle-dn',
+        timeOffsetMinutes: 20,
+        title: 'Trung chuyển trả nội thành Đà Nẵng',
+        address: 'Quận Hải Châu, Thanh Khê (bán kính 5km), Sân bay & Bệnh viện Đà Nẵng',
+        isShuttle: true,
+        mapQuery: 'Trung tâm thành phố Đà Nẵng',
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'drop-bx-dh',
+      timeOffsetMinutes: 0,
+      title: 'Bến xe Đồng Hới',
+      address: 'Bến xe Đồng Hới, Đường Nguyễn Hữu Cảnh, TP. Đồng Hới',
+      isPopular: true,
+      mapQuery: 'Bến xe Đồng Hới',
+    },
+    {
+      id: 'drop-shuttle-dh',
+      timeOffsetMinutes: 15,
+      title: 'Trung chuyển trả tận nơi TP. Đồng Hới / Quang Phú / Nhân Trạch',
+      address: '79 Đội Cung, Phường Đồng Thuận, Tỉnh Quảng Trị & nội thành TP. Đồng Hới',
+      isShuttle: true,
+      mapQuery: '79 Đội Cung, Phường Đồng Thuận, Tỉnh Quảng Trị',
+    },
+  ];
+}
+
+export function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const total = ((h * 60 + m + deltaMinutes) % 1440 + 1440) % 1440;
+  const nh = Math.floor(total / 60);
+  const nm = total % 60;
+  return `${String(nh).padStart(2, '0')}:${String(nm).padStart(2, '0')}`;
+}
 
 export const NEWS_ARTICLES: NewsArticle[] = [
   {
@@ -312,7 +605,7 @@ export const NEWS_ARTICLES: NewsArticle[] = [
     title: 'Khai trương tuyến xe Limousine VIP Quảng Bình – Đà Nẵng',
     date: '14/03/2026',
     category: 'Dịch vụ mới',
-    image: '/images/avata1.jpg',
+    image: '/images/news-limousine-vip.jpg',
     excerpt:
       'Nhà xe Hải Hà chính thức đưa vào khai thác dòng xe Limousine 24 cabin phòng nằm đẳng cấp, mang lại trải nghiệm êm ái và riêng tư tuyệt đối.',
     paragraphs: [
@@ -326,47 +619,47 @@ export const NEWS_ARTICLES: NewsArticle[] = [
       'Không gian xe được khử khuẩn liên tục, đảm bảo an toàn sức khỏe.',
     ],
     closingNote:
-      'Nhân dịp khai trương, nhà xe dành tặng ưu đãi giảm giá 10% cho 100 khách hàng đầu tiên đặt vé qua tổng đài hoặc website. Hãy nhanh tay trải nghiệm dịch vụ vận tải 5 sao cùng Hải Hà!',
+      'Quý khách có thể đặt vé trực tiếp qua tổng đài 0905.619.619 hoặc website để chọn đúng vị trí cabin mong muốn. Hân hạnh phục vụ quý khách bằng trọn tình xứ Quảng!',
   },
   {
-    id: 'uu-dai-zalo-20',
-    title: 'Ưu đãi giảm ngay 20% khi đặt vé khứ hồi qua Zalo',
+    id: 'dat-ve-nhanh-qua-zalo',
+    title: 'Kênh Zalo CSKH & Tiếp nhận phản ánh dịch vụ Nhà Xe Hải Hà',
     date: '10/03/2026',
-    category: 'Khuyến mãi',
-    image: '/images/avata2.jpg',
+    category: 'Hướng dẫn',
+    image: '/images/news-zalo-booking.jpg',
     excerpt:
-      'Chương trình khuyến mãi đặc biệt chào đón mùa hè! Khách hàng đặt vé khứ hồi tuyến Đồng Hới – Đà Nẵng qua Zalo Official được giảm ngay 20%.',
+      'Đặt vé qua điện thoại vui lòng gọi duy nhất Tổng đài 0905.619.619. Kênh Zalo 0905.619.619 chuyên tiếp nhận phản ánh, góp ý và chăm sóc khách hàng 24/7.',
     paragraphs: [
-      'Mùa hè này, Nhà xe Hải Hà mang đến chương trình tri ân khách hàng cực lớn: Giảm ngay 20% giá vé khi quý khách đặt vé khứ hồi trực tiếp qua kênh Zalo Official của nhà xe.',
-      'Cách thức nhận ưu đãi rất đơn giản:',
+      'Nhằm đảm bảo quy trình giữ chỗ chính xác, tránh trùng lặp và nâng cao chất lượng phục vụ, Nhà xe Hải Hà phân tách rõ kênh Đặt vé và kênh Chăm sóc Khách hàng (CSKH).',
+      'Quý khách vui lòng lưu ý hai kênh liên hệ chính thức của nhà xe:',
     ],
     bullets: [
-      'Bước 1: Tìm kiếm "Nhà Xe Hải Hà" trên ứng dụng Zalo và bấm Quan tâm.',
-      'Bước 2: Nhắn tin cho tư vấn viên với cú pháp: "ĐẶT VÉ KHỨ HỒI - HỌ TÊN - SĐT".',
-      'Bước 3: Chốt lịch trình và nhận ngay mã giảm giá 20% trừ thẳng vào hóa đơn.',
+      'Đặt vé qua điện thoại: Gọi trực tiếp duy nhất Tổng đài đặt vé 0905.619.619 (hoặc đặt chọn cabin trực tiếp trên website).',
+      'Kênh Zalo 0905.619.619: KHÔNG sử dụng để đặt vé — chỉ chuyên tiếp nhận phản ánh chất lượng dịch vụ, góp ý, hỗ trợ tìm hành lý thất lạc và CSKH sau chuyến đi.',
+      'Mọi phản ánh gửi qua Zalo đều được bộ phận CSKH tiếp nhận và xử lý nhanh chóng 24/7.',
     ],
     closingNote:
-      'Lưu ý: Chương trình áp dụng từ ngày 15/03/2026 đến hết ngày 30/04/2026. Không áp dụng đồng thời cùng các chương trình khuyến mãi khác.',
+      'Tổng đài đặt vé duy nhất: 0905.619.619 · Hotline CSKH: 0777.88.7777 — Tận tâm trên mọi hành trình!',
   },
   {
-    id: 'cap-nhat-diem-don-da-nang',
-    title: 'Cập nhật thay đổi điểm đón trả khách tại TP. Đà Nẵng',
+    id: 'trung-chuyen-dong-hoi',
+    title: 'Thông báo dịch vụ xe trung chuyển đón trả tận nơi tại TP. Đồng Hới',
     date: '05/03/2026',
     category: 'Thông báo',
-    image: '/images/avata3.jpg',
+    image: '/images/news-shuttle-donghoi.jpg',
     excerpt:
-      'Để thuận tiện hơn cho việc di chuyển của quý khách, Nhà xe Hải Hà thông báo cập nhật lộ trình xe trung chuyển đón/trả tận nơi tại trung tâm TP. Đà Nẵng.',
+      'Nhà xe Hải Hà hỗ trợ xe trung chuyển đón trả tận nơi miễn phí tại khu vực nội thành TP. Đồng Hới; đầu Đà Nẵng đón/trả cố định tại Bến xe Trung tâm Đà Nẵng.',
     paragraphs: [
-      'Kính gửi quý hành khách, nhằm nâng cao chất lượng dịch vụ và tuân thủ các quy định về an toàn giao thông đô thị, Nhà xe Hải Hà xin thông báo điều chỉnh một số điểm đón/trả khách tại khu vực nội thành Đà Nẵng áp dụng từ tháng 04/2026.',
-      'Cụ thể, xe trung chuyển của chúng tôi hỗ trợ đưa đón tận nơi miễn phí tại các khu vực:',
+      'Kính gửi quý hành khách, nhằm giúp hành trình di chuyển thuận tiện và đúng giờ nhất, Nhà xe Hải Hà xin thông tin rõ về phạm vi phục vụ xe trung chuyển của nhà xe.',
+      'Cụ thể lịch trình đón trả của các chuyến Limousine 24 Cabin:',
     ],
     bullets: [
-      'Quận Hải Châu, Quận Thanh Khê (bán kính 5km từ Bến xe Trung tâm).',
-      'Sân bay Quốc tế Đà Nẵng.',
-      'Các bệnh viện lớn: Bệnh viện Đà Nẵng, Bệnh viện Phụ Sản – Nhi, Bệnh viện Ung Bướu.',
+      'Tại TP. Đồng Hới: Có xe trung chuyển đón và trả khách tận nơi miễn phí trong khu vực nội thành TP. Đồng Hới.',
+      'Tại Bến xe Đồng Hới & Văn phòng 79 Đội Cung: Đón trả trực tiếp trước giờ xe xuất bến.',
+      'Tại TP. Đà Nẵng: Xe đón và trả hành khách cố định tại Bến xe Trung tâm Đà Nẵng (không chạy xe trung chuyển nội thành Đà Nẵng).',
     ],
     closingNote:
-      'Đối với hành khách ở khu vực xa hơn (Quận Sơn Trà, Ngũ Hành Sơn...), nhà xe hỗ trợ gọi taxi hoặc Grab với chi phí chia sẻ. Mong quý khách cập nhật thông tin để chuyến đi được suôn sẻ nhất.',
+      'Quý khách cần xe trung chuyển tại TP. Đồng Hới vui lòng báo trước địa chỉ cụ thể khi đặt vé hoặc gọi tổng đài 0905.619.619 trước giờ chạy ít nhất 60 phút.',
   },
 ];
 
@@ -381,7 +674,7 @@ export const SEEDED_TICKETS: BookingTicket[] = [
     pickupPoint: 'Bến xe Đồng Hới',
     dropoffPoint: 'Bến Xe Trung tâm Đà Nẵng',
     vehicle: 'Limousine 24 Cabin',
-    cabins: ['A06', 'A07'],
+    cabins: ['A6', 'A7'],
     totalPrice: 700000,
     passengerName: 'Nguyễn Minh Quân',
     passengerPhone: '0905123456',
@@ -399,7 +692,7 @@ export const SEEDED_TICKETS: BookingTicket[] = [
     pickupPoint: 'Bến Xe Trung tâm Đà Nẵng',
     dropoffPoint: 'Bến Xe, Nội thành TP. Đồng Hới, Quang Phú, Nhân Trạch',
     vehicle: 'Limousine 24 Cabin',
-    cabins: ['B05'],
+    cabins: ['B5'],
     totalPrice: 350000,
     passengerName: 'Trần Thị Thu Hà',
     passengerPhone: '0914888999',

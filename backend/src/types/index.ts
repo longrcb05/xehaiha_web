@@ -1,12 +1,19 @@
 export type RouteDirection = 'qb-dn' | 'dn-qb';
 
+export interface PickupStopSchedule {
+  location: string;
+  time: string;
+}
+
 export interface ScheduleTrip {
   id: string;
   direction: RouteDirection;
+  plateNumber?: string;
   departureTime: string;
   arrivalEstimate: string;
   pickupPoint: string;
   dropoffPoint: string;
+  pickupStops?: PickupStopSchedule[];
   vehicle: string;
   price: number;
   totalCabins: number;
@@ -37,6 +44,9 @@ export interface NewsArticle {
   closingNote?: string;
 }
 
+export type BookingStatus = 'pending_payment' | 'confirmed' | 'cancelled' | 'expired';
+export type PaymentStatus = 'unpaid' | 'pending_verification' | 'paid';
+
 export interface BookingTicket {
   ticketCode: string;
   tripId: string;
@@ -52,7 +62,13 @@ export interface BookingTicket {
   passengerName: string;
   passengerPhone: string;
   passengerNote?: string;
-  status: 'confirmed' | 'cancelled';
+  status: BookingStatus;
+  paymentMethod?: 'vietqr' | 'counter';
+  paymentStatus?: PaymentStatus;
+  holdExpiresAt?: string;
+  supportRequestedAt?: string;
+  paidAt?: string;
+  transactionRef?: string;
   createdAt: string;
 }
 
@@ -64,7 +80,40 @@ export interface ContactMessage {
   phone: string;
   subject?: string;
   message: string;
+  status?: 'new' | 'resolved';
   createdAt: string;
+}
+
+export interface ActivityLog {
+  id: string;
+  action: string;
+  detail: string;
+  actor: string;
+  timestamp: string;
+}
+
+export interface SystemSettings {
+  onlineBookingEnabled: boolean;
+  onlineBookingNotice: string;
+  shuttleAreaNote: string;
+  ticketLookupUrl: string;
+  vietQrBankId: string;
+  vietQrAccountNo: string;
+  vietQrAccountName: string;
+  vietQrTemplate: 'compact2' | 'compact' | 'qr_only' | 'print';
+  updatedAt: string;
+}
+
+export interface AdminSecurityConfig {
+  securityCodeHash?: string;
+  adminPasswordHash?: string;
+  maxFailedAttempts: number;
+  lockoutMinutes: number;
+  idleTimeoutMinutes: number;
+  maskSensitiveUi: boolean;
+  tokenVersion: number;
+  gateVersion: number;
+  updatedAt: string;
 }
 
 export interface DatabaseSchema {
@@ -73,4 +122,8 @@ export interface DatabaseSchema {
   news: NewsArticle[];
   bookings: BookingTicket[];
   contacts: ContactMessage[];
+  lockedCabins?: Record<string, string[]>;
+  settings?: SystemSettings;
+  security?: AdminSecurityConfig;
+  activityLogs?: ActivityLog[];
 }
