@@ -111,9 +111,10 @@ export function BookingProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applySettingsLocally = useCallback((next: SystemSettings) => {
-    setSettings(next);
+    const serializedNext = JSON.stringify(next);
+    setSettings((prev) => (JSON.stringify(prev) === serializedNext ? prev : next));
     try {
-      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, serializedNext);
     } catch {
       // ignore
     }

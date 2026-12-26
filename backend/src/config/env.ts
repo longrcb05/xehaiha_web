@@ -8,6 +8,52 @@ const __dirname = path.dirname(__filename);
 
 const isVercel = Boolean(process.env.VERCEL);
 
+export interface CloudRedisConfig {
+  url: string;
+  token: string;
+  key: string;
+}
+
+/**
+ * Auto-detects Upstash Redis / Vercel Marketplace Redis REST credentials regardless of
+ * whether Vercel injected `UPSTASH_REDIS_REST_*`, `KV_REST_API_*`, or a custom prefix.
+ */
+export function getCloudRedisConfig(): CloudRedisConfig | null {
+  const key = (process.env.CLOUD_DB_KEY || 'haiha:limousine:db:v1').trim();
+
+  const directPairs: Array<[string | undefined, string | undefined]> = [
+    [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN],
+  ];
+
+  for (const [url, token] of directPairs) {
+    if (url?.trim() && token?.trim()) {
+      return { url: url.trim().replace(/\/+$/, ''), token: token.trim(), key };
+    }
+  }
+
+  // Fallback scan for any Vercel Marketplace custom-prefixed Redis REST env vars
+  for (const [envName, envValue] of Object.entries(process.env)) {
+    if (!envValue?.trim()) continue;
+    if (envName.endsWith('_REDIS_REST_URL')) {
+      const tokenVar = envName.replace(/_REDIS_REST_URL$/, '_REDIS_REST_TOKEN');
+      const tokenVal = process.env[tokenVar]?.trim();
+      if (tokenVal) {
+        return { url: envValue.trim().replace(/\/+$/, ''), token: tokenVal, key };
+      }
+    }
+    if (envName.endsWith('_REST_API_URL')) {
+      const tokenVar = envName.replace(/_REST_API_URL$/, '_REST_API_TOKEN');
+      const tokenVal = process.env[tokenVar]?.trim();
+      if (tokenVal) {
+        return { url: envValue.trim().replace(/\/+$/, ''), token: tokenVal, key };
+      }
+    }
+  }
+
+  return null;
+}
+
 export const ENV = {
   port: Number(process.env.PORT) || 4000,
   corsOrigin: process.env.CORS_ORIGIN || '*',

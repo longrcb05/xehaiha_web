@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENV } from '../config/env.js';
+import { ENV, getCloudRedisConfig, type CloudRedisConfig } from '../config/env.js';
 import type {
   ActivityLog,
   AdminSecurityConfig,
@@ -21,15 +21,154 @@ export const DEFAULT_SECURITY_CONFIG: AdminSecurityConfig = {
 
 const MAX_ACTIVITY_LOGS = 100;
 
+// In-memory cache to eliminate redundant Windows disk I/O & EBUSY races under concurrent load
+let cachedDb: DatabaseSchema | null = null;
+let cachedFilePath = '';
+let cachedMtimeMs = -1;
+
+// Upstash Cloud Redis serialized write-through queue (for Vercel Serverless persistence)
+let pendingCloudWriteCount = 0;
+let cloudWriteChain: Promise<void> = Promise.resolve();
+let lastCloudError: string | null = null;
+
+export function isCloudDbEnabled(): boolean {
+  return getCloudRedisConfig() !== null;
+}
+
+export function hasPendingCloudWrite(): boolean {
+  return pendingCloudWriteCount > 0;
+}
+
+export function getLastCloudError(): string | null {
+  return lastCloudError;
+}
+
+async function upstashCommand<T = unknown>(
+  cfg: CloudRedisConfig,
+  command: string[],
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(command),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Upstash Redis HTTP ${res.status}: ${errText.slice(0, 160)}`);
+    }
+    const json = (await res.json()) as { result?: T; error?: string };
+    if (json.error) {
+      throw new Error(`Upstash Redis error: ${json.error}`);
+    }
+    return json.result as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function scheduleCloudWrite(snapshot: DatabaseSchema): void {
+  const cfg = getCloudRedisConfig();
+  if (!cfg) return;
+
+  const serialized = JSON.stringify(snapshot);
+  pendingCloudWriteCount += 1;
+  cloudWriteChain = cloudWriteChain
+    .then(async () => {
+      await upstashCommand(cfg, ['SET', cfg.key, serialized]);
+      lastCloudError = null;
+    })
+    .catch((err) => {
+      lastCloudError = err instanceof Error ? err.message : String(err);
+      console.error('[CloudDB] Write failed:', lastCloudError);
+    })
+    .finally(() => {
+      pendingCloudWriteCount = Math.max(0, pendingCloudWriteCount - 1);
+    });
+}
+
+export async function flushPendingCloudWrite(): Promise<void> {
+  if (pendingCloudWriteCount > 0) {
+    await cloudWriteChain;
+  }
+}
+
+/**
+ * Pulls the latest persisted DatabaseSchema from Upstash Cloud Redis into memory
+ * before handling an API request on Vercel Serverless. Always awaits any in-flight
+ * local write first so a container never reads stale data over its own pending write.
+ */
+export async function syncDbFromCloud(): Promise<void> {
+  const cfg = getCloudRedisConfig();
+  if (!cfg) return;
+
+  await flushPendingCloudWrite();
+
+  try {
+    const raw = await upstashCommand<string | null>(cfg, ['GET', cfg.key]);
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+      const normalized = normalizeDb(parsed);
+      if (purgeExpiredHolds(normalized)) {
+        cachedDb = structuredClone(normalized);
+        cachedFilePath = `cloud:${cfg.key}`;
+        scheduleCloudWrite(normalized);
+        await flushPendingCloudWrite();
+      } else {
+        cachedDb = structuredClone(normalized);
+        cachedFilePath = `cloud:${cfg.key}`;
+      }
+      lastCloudError = null;
+      return;
+    }
+
+    // First boot on a brand-new Cloud Redis store: seed cleanly & persist
+    const seed = buildFreshDb();
+    cachedDb = structuredClone(seed);
+    cachedFilePath = `cloud:${cfg.key}`;
+    scheduleCloudWrite(seed);
+    await flushPendingCloudWrite();
+    lastCloudError = null;
+  } catch (err) {
+    lastCloudError = err instanceof Error ? err.message : String(err);
+    console.error('[CloudDB] Sync read failed, using in-memory/local fallback:', lastCloudError);
+  }
+}
+
 function atomicWriteFile(filePath: string, content: string): void {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.floor(Math.random() * 1000)}.tmp`;
   try {
     fs.writeFileSync(tmpPath, content, 'utf-8');
-    fs.renameSync(tmpPath, filePath);
+    // Retry rename briefly on Windows if AV/file-watcher transiently locks target
+    let renamed = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fs.renameSync(tmpPath, filePath);
+        renamed = true;
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== 'EPERM' && code !== 'EBUSY') throw err;
+      }
+    }
+    if (!renamed) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore cleanup errors
+      }
+      fs.writeFileSync(filePath, content, 'utf-8');
+    }
   } catch {
     // Fallback direct write if rename across devices fails
     try {
@@ -119,60 +258,129 @@ export function purgeExpiredHolds(db: DatabaseSchema): boolean {
   return changed;
 }
 
-export function readDb(): DatabaseSchema {
-  ensureStoreFile();
+function normalizeDb(parsed: Partial<DatabaseSchema>): DatabaseSchema {
+  return {
+    trips:
+      Array.isArray(parsed.trips) && parsed.trips.length > 0
+        ? parsed.trips
+        : structuredClone(INITIAL_DB.trips),
+    popularRouteGroups: INITIAL_DB.popularRouteGroups,
+    news:
+      Array.isArray(parsed.news) && parsed.news.length > 0
+        ? parsed.news
+        : structuredClone(INITIAL_DB.news),
+    bookings: Array.isArray(parsed.bookings)
+      ? parsed.bookings
+      : structuredClone(INITIAL_DB.bookings),
+    contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+    lockedCabins:
+      parsed.lockedCabins && typeof parsed.lockedCabins === 'object' ? parsed.lockedCabins : {},
+    settings: {
+      ...DEFAULT_SYSTEM_SETTINGS,
+      ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
+    },
+    security: {
+      ...DEFAULT_SECURITY_CONFIG,
+      ...(parsed.security && typeof parsed.security === 'object' ? parsed.security : {}),
+    },
+    activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [],
+  };
+}
+
+function updateCache(filePath: string, data: DatabaseSchema): void {
+  cachedDb = structuredClone(data);
+  cachedFilePath = filePath;
   try {
-    const raw = fs.readFileSync(ENV.dataFile, 'utf-8');
+    cachedMtimeMs = fs.statSync(filePath).mtimeMs;
+  } catch {
+    cachedMtimeMs = Date.now();
+  }
+}
+
+export function readDb(): DatabaseSchema {
+  const cloudCfg = getCloudRedisConfig();
+  if (cloudCfg) {
+    const cloudKey = `cloud:${cloudCfg.key}`;
+    if (cachedDb && cachedFilePath === cloudKey) {
+      const cloned = structuredClone(cachedDb);
+      if (purgeExpiredHolds(cloned)) {
+        writeDb(cloned);
+      }
+      return cloned;
+    }
+    // Fallback if readDb() called outside HTTP middleware (e.g. startup sweep)
+    const fresh = buildFreshDb();
+    cachedDb = structuredClone(fresh);
+    cachedFilePath = cloudKey;
+    return fresh;
+  }
+
+  ensureStoreFile();
+  const targetFile = ENV.dataFile;
+
+  // Serve from in-memory cache if file path & mtime are unchanged
+  if (cachedDb && cachedFilePath === targetFile) {
+    try {
+      const mtime = fs.statSync(targetFile).mtimeMs;
+      if (mtime === cachedMtimeMs) {
+        const cloned = structuredClone(cachedDb);
+        if (purgeExpiredHolds(cloned)) {
+          writeDb(cloned);
+        }
+        return cloned;
+      }
+    } catch {
+      // Fall through to disk read
+    }
+  }
+
+  try {
+    const raw = fs.readFileSync(targetFile, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    const db: DatabaseSchema = {
-      trips:
-        Array.isArray(parsed.trips) && parsed.trips.length > 0
-          ? parsed.trips
-          : structuredClone(INITIAL_DB.trips),
-      popularRouteGroups: INITIAL_DB.popularRouteGroups,
-      news:
-        Array.isArray(parsed.news) && parsed.news.length > 0
-          ? parsed.news
-          : structuredClone(INITIAL_DB.news),
-      bookings: Array.isArray(parsed.bookings)
-        ? parsed.bookings
-        : structuredClone(INITIAL_DB.bookings),
-      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
-      lockedCabins:
-        parsed.lockedCabins && typeof parsed.lockedCabins === 'object' ? parsed.lockedCabins : {},
-      settings: {
-        ...DEFAULT_SYSTEM_SETTINGS,
-        ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
-      },
-      security: {
-        ...DEFAULT_SECURITY_CONFIG,
-        ...(parsed.security && typeof parsed.security === 'object' ? parsed.security : {}),
-      },
-      activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [],
-    };
+    const db = normalizeDb(parsed);
 
     if (purgeExpiredHolds(db)) {
-      atomicWriteFile(ENV.dataFile, JSON.stringify(db, null, 2));
+      atomicWriteFile(targetFile, JSON.stringify(db, null, 2));
     }
 
+    updateCache(targetFile, db);
     return db;
-  } catch {
+  } catch (err) {
+    // CRITICAL: Never wipe a valid DB on transient Windows EBUSY/EPERM read locks
+    if (cachedDb && cachedFilePath === targetFile) {
+      return structuredClone(cachedDb);
+    }
+    const isJsonCorrupt = err instanceof SyntaxError;
+    if (!isJsonCorrupt) {
+      throw err;
+    }
     try {
-      if (fs.existsSync(ENV.dataFile)) {
-        fs.copyFileSync(ENV.dataFile, `${ENV.dataFile}.corrupt.${Date.now()}.bak`);
+      if (fs.existsSync(targetFile)) {
+        fs.copyFileSync(targetFile, `${targetFile}.corrupt.${Date.now()}.bak`);
       }
     } catch {
       // ignore backup error
     }
     const fresh = buildFreshDb();
-    atomicWriteFile(ENV.dataFile, JSON.stringify(fresh, null, 2));
+    atomicWriteFile(targetFile, JSON.stringify(fresh, null, 2));
+    updateCache(targetFile, fresh);
     return fresh;
   }
 }
 
 export function writeDb(data: DatabaseSchema): void {
+  const cloudCfg = getCloudRedisConfig();
+  if (cloudCfg) {
+    cachedDb = structuredClone(data);
+    cachedFilePath = `cloud:${cloudCfg.key}`;
+    scheduleCloudWrite(data);
+    return;
+  }
+
   ensureStoreFile();
-  atomicWriteFile(ENV.dataFile, JSON.stringify(data, null, 2));
+  const targetFile = ENV.dataFile;
+  atomicWriteFile(targetFile, JSON.stringify(data, null, 2));
+  updateCache(targetFile, data);
 }
 
 export function appendActivityLog(
@@ -197,6 +405,7 @@ export function appendActivityLog(
 }
 
 export function getStorageMode(): string {
+  if (isCloudDbEnabled()) return 'upstash-redis-cloud';
   return ENV.isVercel ? 'vercel-tmp-json' : 'local-persistent-json';
 }
 

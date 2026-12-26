@@ -32,14 +32,33 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function request<T>(path: string, init?: RequestInit, retryCount = 0): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    if (method === 'GET' && retryCount < 1) {
+      await delay(250);
+      return request<T>(path, init, retryCount + 1);
+    }
+    throw err;
+  }
+
+  if (method === 'GET' && (res.status === 502 || res.status === 503 || res.status === 504) && retryCount < 1) {
+    await delay(250);
+    return request<T>(path, init, retryCount + 1);
+  }
 
   const payload = (await res.json().catch(() => ({}))) as Partial<ApiResponse<T>> & {
     error?: string;
@@ -56,6 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
  * End-to-End AES-256-GCM encrypted request wrapper for ALL `/api/admin/*` endpoints.
  * Encrypts outgoing JSON bodies and decrypts incoming JSON responses using an ephemeral
  * non-extractable ECDH P-256 session key so DevTools F12 Network tab sees only ciphertext.
+ * Includes automatic single-retry on transient socket drops, proxy 502/503/504, or key rotation.
  */
 async function adminEncryptedRequest<T>(
   path: string,
@@ -88,15 +108,29 @@ async function adminEncryptedRequest<T>(
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: options?.method ?? 'GET',
-    headers,
-    body: rawBody,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: options?.method ?? 'GET',
+      headers,
+      body: rawBody,
+    });
+  } catch (err) {
+    if (!isRetry) {
+      resetAdminCryptoChannel();
+      await delay(300);
+      return adminEncryptedRequest<T>(path, options, true);
+    }
+    throw err;
+  }
 
-  // Transparently re-establish ephemeral channel if server restarted (428 Precondition Required)
-  if (res.status === 428 && !isRetry) {
+  // Transparently re-establish ephemeral channel on 428 or transient gateway 502/503/504
+  if (
+    (res.status === 428 || res.status === 502 || res.status === 503 || res.status === 504) &&
+    !isRetry
+  ) {
     resetAdminCryptoChannel();
+    await delay(250);
     return adminEncryptedRequest<T>(path, options, true);
   }
 
@@ -104,10 +138,19 @@ async function adminEncryptedRequest<T>(
   let payload: Partial<ApiResponse<T>> & { error?: string };
 
   if (channel && isEncryptedEnvelope(rawJson)) {
-    payload = await decryptAdminPayload<Partial<ApiResponse<T>> & { error?: string }>(
-      channel.aesKey,
-      rawJson,
-    );
+    try {
+      payload = await decryptAdminPayload<Partial<ApiResponse<T>> & { error?: string }>(
+        channel.aesKey,
+        rawJson,
+      );
+    } catch (err) {
+      if (!isRetry) {
+        resetAdminCryptoChannel();
+        await delay(200);
+        return adminEncryptedRequest<T>(path, options, true);
+      }
+      throw err;
+    }
   } else {
     payload = (rawJson ?? {}) as Partial<ApiResponse<T>> & { error?: string };
   }

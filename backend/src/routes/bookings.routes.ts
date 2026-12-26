@@ -8,6 +8,11 @@ import {
   writeDb,
 } from '../store/jsonStore.js';
 import { resolveSegmentPricing, VALID_CABIN_CODES } from '../store/seedData.js';
+import {
+  getVietnamNowParts,
+  isDeparturePastInVietnam,
+  resolveStopDepartureForTrip,
+} from '../utils/scheduleTime.js';
 import { verifyAdminToken } from './admin.routes.js';
 import type { BookingTicket } from '../types/index.js';
 
@@ -22,11 +27,7 @@ const bookingCreateRateLimit = createRateLimiter({
 });
 
 function getTodayIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return getVietnamNowParts().todayIso;
 }
 
 function generateTicketCode(existing: BookingTicket[]): string {
@@ -236,14 +237,7 @@ bookingsRouter.post('/', bookingCreateRateLimit, (req, res) => {
   }
 
   const segment = resolveSegmentPricing(body.origin, body.destination);
-  const originLower = (body.origin || '').trim().toLowerCase();
-  const matchedStop = originLower
-    ? (trip.pickupStops ?? []).find(
-        (s) =>
-          s.location.toLowerCase().includes(originLower) ||
-          originLower.includes(s.location.toLowerCase()),
-      )
-    : undefined;
+  const stopInfo = resolveStopDepartureForTrip(trip, body.origin, travelDate);
 
   const unitPrice = segment && segment.direction === trip.direction ? segment.price : trip.price;
   const routeLabel =
@@ -251,11 +245,21 @@ bookingsRouter.post('/', bookingCreateRateLimit, (req, res) => {
       ? segment.routeLabel
       : `${trip.pickupPoint} → ${trip.direction === 'qb-dn' ? 'Đà Nẵng' : 'Đồng Hới'}`;
   const resolvedPickup =
-    matchedStop?.location ??
-    (segment && segment.direction === trip.direction ? segment.pickupLabel : trip.pickupPoint);
+    body.origin && body.origin.trim()
+      ? stopInfo.pickupLabel
+      : segment && segment.direction === trip.direction
+        ? segment.pickupLabel
+        : trip.pickupPoint;
   const resolvedDropoff =
     segment && segment.direction === trip.direction ? segment.dropoffLabel : trip.dropoffPoint;
-  const resolvedDepartureTime = matchedStop ? matchedStop.time : trip.departureTime;
+  const resolvedDepartureTime = stopInfo.time;
+
+  if (isDeparturePastInVietnam(travelDate, resolvedDepartureTime)) {
+    res.status(400).json({
+      error: `Chuyến ${resolvedDepartureTime} ngày ${travelDate.split('-').reverse().join('/')} đã quá giờ khởi hành. Quý khách vui lòng chọn chuyến chạy sau hoặc ngày mai.`,
+    });
+    return;
+  }
 
   const newHold: BookingTicket = {
     ticketCode: generateTicketCode(db.bookings),

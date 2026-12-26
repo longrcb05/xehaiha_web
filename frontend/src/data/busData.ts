@@ -442,6 +442,8 @@ export const SCHEDULE_TRIPS: ScheduleTrip[] = [
 export function resolveStopTimeForTrip(
   trip: ScheduleTrip,
   originText?: string,
+  travelDate?: string,
+  now: Date = new Date(),
 ): { time: string; pickupLabel: string } {
   const stops = trip.pickupStops ?? [];
   const q = (originText || '').trim().toLowerCase();
@@ -452,12 +454,16 @@ export function resolveStopTimeForTrip(
     });
     if (matched) return { time: matched.time, pickupLabel: matched.location };
     if (q.includes('quảng trị') || q.includes('quang tri')) {
-      const hoXa = stops.find((s) => s.location === 'Hồ Xá');
-      const dongHa = stops.find((s) => s.location === 'Đông Hà');
-      if (hoXa && dongHa) {
+      const qtStops = stops.filter((s) => s.location === 'Hồ Xá' || s.location === 'Đông Hà');
+      if (qtStops.length > 0) {
+        const upcomingQt = travelDate
+          ? qtStops.filter((s) => !isTripDeparted(travelDate, s.time, now))
+          : qtStops;
+        const effective = upcomingQt.length > 0 ? upcomingQt : qtStops;
         return {
-          time: `${hoXa.time} / ${dongHa.time}`,
-          pickupLabel: 'Hồ Xá / Đông Hà (Quảng Trị)',
+          time: effective.map((s) => s.time).join(' / '),
+          pickupLabel:
+            effective.length === 1 ? effective[0].location : 'Hồ Xá / Đông Hà (Quảng Trị)',
         };
       }
     }
@@ -712,6 +718,56 @@ export function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function addDaysIso(baseIso: string, delta: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + delta);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function parseTimeToMinutes(timeStr: string): number | null {
+  const times = extractTimeMinutesList(timeStr);
+  return times.length > 0 ? times[0] : null;
+}
+
+export function extractTimeMinutesList(timeStr: string): number[] {
+  const results: number[] = [];
+  const regex = /(\d{1,2}):(\d{2})/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(timeStr)) !== null) {
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (!Number.isNaN(hh) && !Number.isNaN(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+      results.push(hh * 60 + mm);
+    }
+  }
+  return results;
+}
+
+/**
+ * Checks whether a bus trip's departure time on `travelDate` (YYYY-MM-DD) has already passed.
+ * Supports both single ("11:00") and multi-stop ("11:50 / 12:20") strings — hides a trip
+ * once all available departure times for that stop/route have passed.
+ */
+export function isTripDeparted(
+  travelDate: string,
+  departureTime: string,
+  now: Date = new Date(),
+): boolean {
+  if (!travelDate) return false;
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (travelDate < todayIso) return true;
+  if (travelDate > todayIso) return false;
+
+  const minsList = extractTimeMinutesList(departureTime);
+  if (minsList.length === 0) return false;
+  const latestDepartureMin = Math.max(...minsList);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  return latestDepartureMin <= nowMinutes;
 }
 
 export function formatDateVi(isoDate: string): string {

@@ -24,13 +24,17 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  addDaysIso,
   COMPANY_INFO,
   detectRouteZone,
+  formatDateVi,
   formatVnd,
   getTodayIso,
+  isTripDeparted,
   NEWS_ARTICLES,
   POPULAR_ROUTE_GROUPS,
   resolveSegmentPricing,
+  resolveStopTimeForTrip,
   STOP_LOCATIONS,
   type PopularRouteGroup,
 } from '../data/busData';
@@ -87,7 +91,14 @@ export function HomePage() {
   const [returnDate, setReturnDate] = useState<string>('');
 
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  // Live 30s clock tick so featured routes on HomePage hide departed times/routes automatically
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -115,40 +126,80 @@ export function HomePage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Flatten all user-configured route groups into Thanh Lien style carousel cards (exterior bus photos)
-  const carouselCards = useMemo<CarouselRouteCard[]>(() => {
+  // Dynamically compute featured route cards based on available non-departed times for `travelDate`
+  const { carouselCards, hiddenCarouselCount } = useMemo(() => {
     const exteriorImages = [
       '/images/avata6.jpg',
       '/images/avata7.jpg',
       '/images/avata8.jpg',
       '/images/hero-banner.jpg',
     ];
+    const nowDate = new Date(nowTs);
     let counter = 0;
+    let hiddenCount = 0;
     const list: CarouselRouteCard[] = [];
+
     for (const group of popularGroups) {
       for (const item of group.items) {
-        const isFromDaNang = group.origin === 'Đà Nẵng';
-        const isFromQuangTri = group.origin === 'Quảng Trị';
-        const departures = isFromDaNang
-          ? '10:45 · 16:30'
-          : isFromQuangTri
-            ? '11:50 (Hồ Xá) · 12:20 (Đông Hà) · 21:50 · 22:20'
-            : '11:00 · 21:00';
+        const img = exteriorImages[counter % exteriorImages.length];
+        counter += 1;
+
+        const baseTrip = trips.find((tr) => tr.id === item.tripId) ?? trips[0];
+        const seg = resolveSegmentPricing(group.origin, item.destination);
+        const dir = seg?.direction ?? baseTrip?.direction ?? 'qb-dn';
+        const dirTrips = trips.filter((tr) => tr.direction === dir);
+
+        const upcomingLabels: string[] = [];
+        let firstUpcomingTripId = item.tripId;
+        let foundFirst = false;
+
+        for (const tr of dirTrips) {
+          if (group.origin === 'Quảng Trị') {
+            const qtStops = (tr.pickupStops ?? []).filter(
+              (s) => s.location === 'Hồ Xá' || s.location === 'Đông Hà',
+            );
+            const activeQt = qtStops.filter((s) => !isTripDeparted(travelDate, s.time, nowDate));
+            if (activeQt.length > 0) {
+              if (!foundFirst) {
+                firstUpcomingTripId = tr.id;
+                foundFirst = true;
+              }
+              for (const s of activeQt) {
+                upcomingLabels.push(`${s.time} (${s.location})`);
+              }
+            }
+          } else {
+            const stop = resolveStopTimeForTrip(tr, group.origin, travelDate, nowDate);
+            if (!isTripDeparted(travelDate, stop.time, nowDate)) {
+              if (!foundFirst) {
+                firstUpcomingTripId = tr.id;
+                foundFirst = true;
+              }
+              upcomingLabels.push(stop.time);
+            }
+          }
+        }
+
+        if (upcomingLabels.length === 0) {
+          hiddenCount += 1;
+          continue;
+        }
+
         list.push({
           key: `${group.id}-${item.destination}`,
           origin: group.origin,
           destination: item.destination,
           meta: item.meta,
           price: item.price,
-          tripId: item.tripId,
-          image: exteriorImages[counter % exteriorImages.length],
-          departures,
+          tripId: firstUpcomingTripId,
+          image: img,
+          departures: upcomingLabels.join(' · '),
         });
-        counter += 1;
       }
     }
-    return list;
-  }, [popularGroups]);
+
+    return { carouselCards: list, hiddenCarouselCount: hiddenCount };
+  }, [popularGroups, trips, travelDate, nowTs]);
 
   const handleOriginChange = (nextOrigin: string) => {
     setOrigin(nextOrigin);
@@ -202,15 +253,41 @@ export function HomePage() {
   };
 
   const handleSelectRoute = (card: CarouselRouteCard) => {
-    const found = trips.find((item) => item.id === card.tripId) ?? trips[0];
-    if (found) {
-      openBooking(found, travelDate, {
-        origin: card.origin,
-        destination: card.destination,
-        price: card.price,
-        routeLabel: `${card.origin} → ${card.destination}`,
-      });
+    const primary = trips.find((item) => item.id === card.tripId) ?? trips[0];
+    if (!primary) return;
+
+    // Pick the first non-departed trip in the same direction for travelDate; if all departed today, default to tomorrow
+    const sameDirectionTrips = trips.filter((item) => item.direction === primary.direction);
+    const orderedCandidates = [
+      primary,
+      ...sameDirectionTrips.filter((item) => item.id !== primary.id),
+    ];
+
+    let chosenTrip = primary;
+    let chosenDate = travelDate;
+    let chosenStop = resolveStopTimeForTrip(primary, card.origin);
+
+    const upcomingToday = orderedCandidates.find((candidate) => {
+      const stop = resolveStopTimeForTrip(candidate, card.origin);
+      return !isTripDeparted(travelDate, stop.time);
+    });
+
+    if (upcomingToday) {
+      chosenTrip = upcomingToday;
+      chosenStop = resolveStopTimeForTrip(upcomingToday, card.origin);
+    } else if (travelDate <= getTodayIso()) {
+      chosenDate = addDaysIso(getTodayIso(), 1);
+      chosenTrip = primary;
+      chosenStop = resolveStopTimeForTrip(primary, card.origin);
     }
+
+    openBooking(chosenTrip, chosenDate, {
+      origin: chosenStop.pickupLabel || card.origin,
+      destination: card.destination,
+      price: card.price,
+      routeLabel: `${card.origin} → ${card.destination}`,
+      departureTime: chosenStop.time,
+    });
   };
 
   const scrollCarousel = (dir: -1 | 1) => {
@@ -690,7 +767,59 @@ export function HomePage() {
           </div>
         </div>
 
+        {/* Notice when some/all featured routes on selected date have already departed */}
+        {hiddenCarouselCount > 0 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs text-stone-600 shadow-xs">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <Clock className="h-4 w-4 shrink-0 text-[#b91c1c]" aria-hidden="true" />
+              <span>
+                {t(
+                  `Đã tạm ẩn ${hiddenCarouselCount} tuyến ngày ${formatDateVi(travelDate)} đã quá giờ khởi hành để tránh đặt nhầm.`,
+                  `Temporarily hid ${hiddenCarouselCount} departed route(s) on ${formatDateVi(travelDate)} to prevent booking mistakes.`,
+                )}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setTravelDate(addDaysIso(travelDate, 1))}
+              className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-[#991b1b] transition-colors hover:bg-red-100"
+            >
+              <span>
+                {t(
+                  `Xem lịch ngày ${formatDateVi(addDaysIso(travelDate, 1))}`,
+                  `View ${formatDateVi(addDaysIso(travelDate, 1))}`,
+                )}
+              </span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {/* Horizontal Scroll-Snap Route Cards */}
+        {carouselCards.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-8 text-center">
+            <Clock className="mx-auto mb-2.5 h-8 w-8 text-[#b91c1c]" aria-hidden="true" />
+            <p className="text-base font-extrabold text-[#1c1917]">
+              {t(
+                `Tất cả các chuyến trong ngày ${formatDateVi(travelDate)} đã quá giờ khởi hành`,
+                `All routes on ${formatDateVi(travelDate)} have already departed`,
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => setTravelDate(addDaysIso(travelDate, 1))}
+              className="tl-btn-sky mt-4 inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-bold text-white"
+            >
+              <span>
+                {t(
+                  `Xem các tuyến ngày ${formatDateVi(addDaysIso(travelDate, 1))}`,
+                  `View routes on ${formatDateVi(addDaysIso(travelDate, 1))}`,
+                )}
+              </span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
         <div
           ref={carouselRef}
           className="no-scrollbar flex snap-x snap-mandatory gap-5 overflow-x-auto pb-4"
@@ -751,6 +880,7 @@ export function HomePage() {
             </article>
           ))}
         </div>
+        )}
       </section>
 
       {/* 4. CHÍNH SÁCH & CAM KẾT DỊCH VỤ */}
