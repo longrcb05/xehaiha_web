@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -91,6 +91,15 @@ const ADMIN_USER_KEY = 'haiha_admin_user_v1';
 
 type AdminTab = 'overview' | 'seats' | 'bookings' | 'trips' | 'contacts' | 'news' | 'security';
 
+function shiftIsoDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
 function maskPhoneText(phone: string, enabled: boolean): string {
   if (!enabled) return phone;
   const clean = phone.trim();
@@ -101,14 +110,6 @@ function maskPhoneText(phone: string, enabled: boolean): string {
 function maskMoneyText(amount: number, enabled: boolean): string {
   if (!enabled) return formatVnd(amount);
   return '•••.•••đ';
-}
-
-function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const mins = Math.floor(seconds / 60);
-  if (mins < 60) return `${mins} phút`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs}h ${mins % 60}p`;
 }
 
 function formatDateTimeVi(iso: string): string {
@@ -270,8 +271,8 @@ export function AdminPage() {
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  // Dashboard State
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  // Dashboard State (Default to Seat Map & Counter Sales for daily bus office efficiency)
+  const [activeTab, setActiveTab] = useState<AdminTab>('seats');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string>(getTodayIso());
   const [selectedTripId, setSelectedTripId] = useState<string>('qb-dn-1100');
@@ -280,11 +281,16 @@ export function AdminPage() {
     booking?: BookingTicket;
     state: 'online' | 'pending-hold' | 'admin-locked' | 'default-locked' | 'free';
   } | null>(null);
+  const [selectedFreeCabins, setSelectedFreeCabins] = useState<string[]>([]);
+  const [quickBookName, setQuickBookName] = useState('');
+  const [quickBookPhone, setQuickBookPhone] = useState('');
+  const [quickBookNote, setQuickBookNote] = useState('');
+  const [isQuickBooking, setIsQuickBooking] = useState(false);
+  const [showOverviewConfig, setShowOverviewConfig] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [isBackendConnected, setIsBackendConnected] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -318,8 +324,7 @@ export function AdminPage() {
     vehicle: '',
   });
 
-  // Settings & BMS Filter State
-  const [bmsDirFilter, setBmsDirFilter] = useState<'all' | 'qb-dn' | 'dn-qb'>('all');
+  // Settings & Manifest Crew State
   const [manifestDriver, setManifestDriver] = useState<string>('Tổng đài');
   const [manifestAssistant, setManifestAssistant] = useState<string>('');
   const [noticeDraft, setNoticeDraft] = useState<string>(contextSettings.onlineBookingNotice);
@@ -392,26 +397,60 @@ export function AdminPage() {
     }
   }, []);
 
+  // Refs to prevent infinite polling loops, overlapping fetches, and form-draft clobbering
+  const fallbackRef = useRef({
+    contextTrips,
+    contextTickets,
+    localLocks,
+    localContacts,
+    localNews,
+    contextSettings,
+  });
+  fallbackRef.current = {
+    contextTrips,
+    contextTickets,
+    localLocks,
+    localContacts,
+    localNews,
+    contextSettings,
+  };
+  const isOverviewFetchingRef = useRef(false);
+  const consecutiveFailuresRef = useRef(0);
+  const lastSettingsSigRef = useRef('');
+  const lastSecuritySigRef = useRef('');
+  const hasMountedTabRef = useRef(false);
+
   const loadOverview = useCallback(
     async (silent = false) => {
       if (!token) return;
+      if (isOverviewFetchingRef.current && silent) return;
+      isOverviewFetchingRef.current = true;
       if (!silent) setIsLoading(true);
       try {
         const data = await api.adminGetOverview(token, selectedDate);
+        consecutiveFailuresRef.current = 0;
         setOverview(data);
         if (data.settings) {
           applySettingsLocally(data.settings);
-          setNoticeDraft(data.settings.onlineBookingNotice);
-          setQrBankId(data.settings.vietQrBankId || 'MB');
-          setQrAccountNo(data.settings.vietQrAccountNo || '0777887777');
-          setQrAccountName(data.settings.vietQrAccountName || 'NGUYEN NHAT HAI');
-          setQrTemplate(data.settings.vietQrTemplate || 'compact2');
+          const settingsSig = JSON.stringify(data.settings);
+          if (settingsSig !== lastSettingsSigRef.current) {
+            lastSettingsSigRef.current = settingsSig;
+            setNoticeDraft(data.settings.onlineBookingNotice);
+            setQrBankId(data.settings.vietQrBankId || 'MB');
+            setQrAccountNo(data.settings.vietQrAccountNo || '0777887777');
+            setQrAccountName(data.settings.vietQrAccountName || 'NGUYEN NHAT HAI');
+            setQrTemplate(data.settings.vietQrTemplate || 'compact2');
+          }
         }
         if (data.security) {
-          setPolicyMaxAttempts(data.security.maxFailedAttempts);
-          setPolicyLockoutMin(data.security.lockoutMinutes);
-          setPolicyIdleMin(data.security.idleTimeoutMinutes);
-          setMaskSensitiveUi(data.security.maskSensitiveUi);
+          const secSig = `${data.security.maxFailedAttempts}:${data.security.lockoutMinutes}:${data.security.idleTimeoutMinutes}:${data.security.maskSensitiveUi}`;
+          if (secSig !== lastSecuritySigRef.current) {
+            lastSecuritySigRef.current = secSig;
+            setPolicyMaxAttempts(data.security.maxFailedAttempts);
+            setPolicyLockoutMin(data.security.lockoutMinutes);
+            setPolicyIdleMin(data.security.idleTimeoutMinutes);
+            setMaskSensitiveUi(data.security.maskSensitiveUi);
+          }
         }
         setActiveCryptoChannel(getActiveChannelId() || '');
         setIsBackendConnected(true);
@@ -428,41 +467,36 @@ export function AdminPage() {
           setGateError('Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng xác thực lại.');
           return;
         }
-        setIsBackendConnected(false);
+        consecutiveFailuresRef.current += 1;
+        // Only show disconnected banner after 2 consecutive failures or an explicit manual refresh
+        if (!silent || consecutiveFailuresRef.current >= 2) {
+          setIsBackendConnected(false);
+        }
         if (!silent) {
           showToast(
             'error',
-            'Mất kết nối máy chủ Backend — giữ nguyên dữ liệu gần nhất, vui lòng bấm Làm mới.',
+            'Mất kết nối máy chủ — giữ nguyên dữ liệu gần nhất, hệ thống sẽ tự kết nối lại.',
           );
         }
+        const fb = fallbackRef.current;
         setOverview((prev) =>
           prev ??
           buildOfflineOverview(
-            contextTrips,
-            contextTickets,
+            fb.contextTrips,
+            fb.contextTickets,
             selectedDate,
-            localLocks,
-            localContacts,
-            localNews,
-            contextSettings,
+            fb.localLocks,
+            fb.localContacts,
+            fb.localNews,
+            fb.contextSettings,
           ),
         );
       } finally {
+        isOverviewFetchingRef.current = false;
         if (!silent) setIsLoading(false);
       }
     },
-    [
-      token,
-      selectedDate,
-      handleLogout,
-      contextTrips,
-      contextTickets,
-      localLocks,
-      localContacts,
-      localNews,
-      contextSettings,
-      applySettingsLocally,
-    ],
+    [token, selectedDate, handleLogout, applySettingsLocally],
   );
 
   useEffect(() => {
@@ -470,14 +504,26 @@ export function AdminPage() {
     void loadOverview(false);
   }, [token, selectedDate, loadOverview]);
 
-  // Auto-refresh every 30s for live web monitoring
+  // Refresh quietly when switching Admin tabs (skip initial mount to avoid double-fetch)
   useEffect(() => {
-    if (!token || !autoRefresh) return;
+    if (!token) return;
+    if (!hasMountedTabRef.current) {
+      hasMountedTabRef.current = true;
+      return;
+    }
+    void loadOverview(true);
+  }, [activeTab, token, loadOverview]);
+
+  // Auto-refresh quietly every 30s in background (pause when browser tab is hidden)
+  useEffect(() => {
+    if (!token) return;
     const id = window.setInterval(() => {
-      void loadOverview(true);
+      if (document.visibilityState === 'visible') {
+        void loadOverview(true);
+      }
     }, 30000);
     return () => window.clearInterval(id);
-  }, [token, autoRefresh, loadOverview]);
+  }, [token, loadOverview]);
 
   // Idle auto-logout timer (protects unattended admin screen)
   useEffect(() => {
@@ -637,19 +683,8 @@ export function AdminPage() {
     }
   };
 
-  const handleSeatClick = async (cabin: string) => {
+  const handleToggleLockCabin = async (cabin: string) => {
     if (!activeTrip) return;
-    const customerBooking = activeTripBookings.find((b) => b.cabins.includes(cabin));
-    if (customerBooking) {
-      setSelectedSeatDetail({ cabin, booking: customerBooking, state: 'online' });
-      return;
-    }
-    const pendingHold = activeTripPendingHolds.find((b) => b.cabins.includes(cabin));
-    if (pendingHold) {
-      setSelectedSeatDetail({ cabin, booking: pendingHold, state: 'pending-hold' });
-      return;
-    }
-
     if (!isBackendConnected) {
       const key = `${activeTrip.id}::${selectedDate}`;
       setLocalLocks((prev) => {
@@ -658,12 +693,13 @@ export function AdminPage() {
         else cur.add(cabin);
         return { ...prev, [key]: Array.from(cur).sort() };
       });
-      showToast('success', `Đã đổi trạng thái khóa cabin ${cabin} (Local).`);
+      showToast('success', `Đã cập nhật trạng thái khóa ghế ${cabin}.`);
       return;
     }
 
     try {
       const res = await api.adminToggleSeat(token, activeTrip.id, selectedDate, cabin);
+      setSelectedFreeCabins((prev) => prev.filter((c) => c !== cabin));
       setSelectedSeatDetail({
         cabin,
         state: res.action === 'locked' ? 'admin-locked' : 'free',
@@ -671,12 +707,87 @@ export function AdminPage() {
       showToast(
         'success',
         res.action === 'locked'
-          ? `Đã khóa cabin ${cabin} (chuyến ${activeTrip.departureTime} ngày ${formatDateVi(selectedDate)}).`
-          : `Đã mở khóa cabin ${cabin}.`,
+          ? `Đã khóa ghế ${cabin} (không mở bán online).`
+          : `Đã mở khóa ghế ${cabin} — sẵn sàng bán vé.`,
       );
       await loadOverview(true);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Không thể thay đổi trạng thái ghế.');
+    }
+  };
+
+  const handleSeatClick = (cabin: string) => {
+    if (!activeTrip) return;
+    const customerBooking = activeTripBookings.find((b) => b.cabins.includes(cabin));
+    if (customerBooking) {
+      setSelectedFreeCabins([]);
+      setSelectedSeatDetail({ cabin, booking: customerBooking, state: 'online' });
+      return;
+    }
+    const pendingHold = activeTripPendingHolds.find((b) => b.cabins.includes(cabin));
+    if (pendingHold) {
+      setSelectedFreeCabins([]);
+      setSelectedSeatDetail({ cabin, booking: pendingHold, state: 'pending-hold' });
+      return;
+    }
+    const isAdminLocked = activeTrip.adminLockedCabins.includes(cabin);
+    if (isAdminLocked) {
+      setSelectedFreeCabins([]);
+      setSelectedSeatDetail({ cabin, state: 'admin-locked' });
+      return;
+    }
+    const isDefaultLocked = activeTrip.defaultBookedCabins.includes(cabin);
+    if (isDefaultLocked) {
+      setSelectedFreeCabins([]);
+      setSelectedSeatDetail({ cabin, state: 'default-locked' });
+      return;
+    }
+
+    // Empty cabin: toggle into multi-seat quick booking selection (no accidental locking!)
+    setSelectedSeatDetail({ cabin, state: 'free' });
+    setSelectedFreeCabins((prev) =>
+      prev.includes(cabin) ? prev.filter((c) => c !== cabin) : [...prev, cabin].sort(),
+    );
+  };
+
+  const handleQuickSeatBooking = async (e: FormEvent, shouldPrint = false) => {
+    e.preventDefault();
+    if (!activeTrip || isQuickBooking || selectedFreeCabins.length === 0) return;
+    setIsQuickBooking(true);
+    try {
+      const created = await api.adminCreateBooking(token, {
+        tripId: activeTrip.id,
+        travelDate: selectedDate,
+        cabins: selectedFreeCabins,
+        passengerName: quickBookName.trim(),
+        passengerPhone: quickBookPhone.trim(),
+        passengerNote: quickBookNote.trim() || undefined,
+      });
+      setQuickBookName('');
+      setQuickBookPhone('');
+      setQuickBookNote('');
+      setSelectedFreeCabins([]);
+      setSelectedSeatDetail({
+        cabin: created.cabins[0],
+        booking: created,
+        state: 'online',
+      });
+      showToast(
+        'success',
+        `Đã xuất vé ${created.ticketCode} (${created.cabins.join(', ')}) cho ${created.passengerName}!`,
+      );
+      if (shouldPrint) {
+        printTicketReceipt({
+          ticket: created,
+          plateNumber: activeTrip.plateNumber,
+          issuerName: adminName,
+        });
+      }
+      await Promise.all([loadOverview(true), refreshBookings()]);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'Không thể xuất vé nhanh.');
+    } finally {
+      setIsQuickBooking(false);
     }
   };
 
@@ -1353,24 +1464,32 @@ export function AdminPage() {
   }
 
   // ==================== AUTHENTICATED ADMIN CONSOLE ====================
-  const navItems: { id: AdminTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
-    { id: 'overview', label: 'Tổng quan giám sát', icon: LayoutDashboard },
-    { id: 'seats', label: 'Sơ đồ ghế BMS (24 chỗ)', icon: Armchair },
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    group: 'ops' | 'config';
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }[] = [
+    { id: 'seats', label: 'Bán vé & Sơ đồ ghế', group: 'ops', icon: Armchair },
+    { id: 'overview', label: 'Tổng quan doanh thu', group: 'ops', icon: LayoutDashboard },
     {
       id: 'bookings',
-      label: 'Quản lý Vé đặt',
+      label: 'Danh sách vé đặt',
+      group: 'ops',
       icon: Ticket,
       badge: overview?.kpis.confirmedBookings,
     },
-    { id: 'trips', label: 'Chuyến xe & Giá vé', icon: Bus },
     {
       id: 'contacts',
-      label: 'Liên hệ & CSKH',
+      label: 'Yêu cầu khách hàng',
+      group: 'ops',
       icon: MessageSquare,
       badge: overview?.kpis.unreadContacts || undefined,
     },
-    { id: 'news', label: 'Tin tức & Thông báo', icon: Newspaper },
-    { id: 'security', label: 'Bảo mật hệ thống', icon: ShieldCheck },
+    { id: 'trips', label: 'Lịch chạy & Giá vé', group: 'config', icon: Bus },
+    { id: 'news', label: 'Tin tức website', group: 'config', icon: Newspaper },
+    { id: 'security', label: 'Cài đặt & Bảo mật', group: 'config', icon: ShieldCheck },
   ];
 
   const maxChartRevenue = Math.max(
@@ -1381,7 +1500,7 @@ export function AdminPage() {
   const renderDeckGrid = (title: string, cabins: string[]) => {
     if (!activeTrip) return null;
     return (
-      <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4">
+      <div className="rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4">
         <h3 className="mb-3 text-center text-sm font-extrabold text-[#1c1917] uppercase">
           {title}
         </h3>
@@ -1391,11 +1510,12 @@ export function AdminPage() {
             const pendingHold = activeTripPendingHolds.find((b) => b.cabins.includes(cabin));
             const isAdminLocked = activeTrip.adminLockedCabins.includes(cabin);
             const isDefaultLocked = activeTrip.defaultBookedCabins.includes(cabin);
-            const isSelected = selectedSeatDetail?.cabin === cabin;
+            const isPickedForQuickBook = selectedFreeCabins.includes(cabin);
+            const isSelected = selectedSeatDetail?.cabin === cabin || isPickedForQuickBook;
 
             let cardStyle =
               'border-stone-200 bg-white text-[#1c1917] hover:border-[#b91c1c] hover:bg-red-50/60';
-            let statusLabel = 'Trống · Bấm khóa';
+            let statusLabel = 'Còn trống';
 
             if (customerBooking) {
               cardStyle = 'border-[#b91c1c] bg-[#b91c1c] text-white shadow-sm hover:bg-[#991b1b]';
@@ -1404,21 +1524,21 @@ export function AdminPage() {
               cardStyle =
                 'border-dashed border-violet-400 bg-violet-50 text-violet-900 hover:bg-violet-100';
               statusLabel = `Chờ CK · ${pendingHold.passengerName}`;
-            } else if (isAdminLocked) {
+            } else if (isAdminLocked || isDefaultLocked) {
               cardStyle =
-                'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200';
-              statusLabel = 'Admin khóa';
-            } else if (isDefaultLocked) {
+                'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100';
+              statusLabel = 'Đã khóa';
+            } else if (isPickedForQuickBook) {
               cardStyle =
-                'border-gray-300 bg-gray-200/80 text-gray-600 hover:bg-gray-300/70';
-              statusLabel = 'Khóa mặc định';
+                'border-emerald-600 bg-emerald-50 text-emerald-950 shadow-xs';
+              statusLabel = 'Đang chọn bán';
             }
 
             return (
               <button
                 key={cabin}
                 type="button"
-                onClick={() => void handleSeatClick(cabin)}
+                onClick={() => handleSeatClick(cabin)}
                 className={`flex flex-col items-start rounded-xl border-2 p-2.5 text-left transition-all ${cardStyle} ${
                   isSelected ? 'ring-2 ring-[#1c1917] ring-offset-1' : ''
                 }`}
@@ -1431,8 +1551,10 @@ export function AdminPage() {
                     <Clock className="h-3.5 w-3.5 text-violet-600" aria-hidden="true" />
                   ) : isAdminLocked || isDefaultLocked ? (
                     <Lock className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                  ) : isPickedForQuickBook ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                   ) : (
-                    <Unlock className="h-3.5 w-3.5 text-stone-400" aria-hidden="true" />
+                    <Plus className="h-3.5 w-3.5 text-stone-400" aria-hidden="true" />
                   )}
                 </div>
                 <span className="mt-1 line-clamp-1 w-full text-[11px] font-semibold opacity-90">
@@ -1447,9 +1569,9 @@ export function AdminPage() {
   };
 
   return (
-    <div className="flex min-h-dvh bg-[#f1f5f9] text-gray-900">
+    <div className="flex min-h-dvh bg-[#f6f5f4] text-gray-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-68 shrink-0 flex-col bg-[#1c191b] text-stone-300 lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col bg-[#1c191b] text-stone-300 lg:flex">
         <div className="flex h-[73px] items-center gap-3 border-b border-[#2e2628] px-5">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white p-1 shadow-xs">
             <img
@@ -1459,71 +1581,67 @@ export function AdminPage() {
             />
           </span>
           <div className="leading-tight">
-            <span className="block text-base font-extrabold text-white uppercase">Hải Hà BMS</span>
-            <span className="block text-[10px] font-bold tracking-widest text-[#f3b8b8] uppercase">
-              Trung tâm giám sát
+            <span className="block text-base font-extrabold text-white uppercase">Hải Hà</span>
+            <span className="block text-[10px] font-bold tracking-wider text-red-300 uppercase">
+              Quản lý nhà xe
             </span>
           </div>
         </div>
 
-        <nav aria-label="Menu quản trị" className="flex-1 space-y-1 p-3.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
-                  active
-                    ? 'bg-[#b91c1c] text-white shadow-md'
-                    : 'text-stone-300 hover:bg-[#2c2426] hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                      active ? 'bg-white/20 text-white' : 'bg-[#fbbf24] text-[#1c1917]'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <nav aria-label="Menu quản trị" className="flex-1 space-y-5 overflow-y-auto p-3.5">
+          {(
+            [
+              { group: 'ops', title: 'Vận hành hằng ngày' },
+              { group: 'config', title: 'Cấu hình nhà xe' },
+            ] as const
+          ).map((section) => (
+            <div key={section.group}>
+              <p className="mb-1.5 px-3 text-[10px] font-extrabold tracking-wider text-stone-500 uppercase">
+                {section.title}
+              </p>
+              <div className="space-y-1">
+                {navItems
+                  .filter((i) => i.group === section.group)
+                  .map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
+                          active
+                            ? 'bg-[#b91c1c] text-white shadow-md'
+                            : 'text-stone-300 hover:bg-[#2c2426] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                              active ? 'bg-white/20 text-white' : 'bg-[#fbbf24] text-[#1c1917]'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         <div className="space-y-2 border-t border-[#2e2628] p-4">
           <div className="rounded-xl bg-[#2a2224]/70 p-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-bold text-white">{adminName}</p>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                  currentSettings.onlineBookingEnabled
-                    ? 'bg-emerald-400/20 text-emerald-300'
-                    : 'bg-amber-400/20 text-amber-300'
-                }`}
-              >
-                {currentSettings.onlineBookingEnabled ? 'Web: BẬT' : 'Web: TẮT'}
-              </span>
-            </div>
-            <p className="mt-0.5 text-stone-400">Tổng đài: {COMPANY_INFO.hotline}</p>
+            <p className="truncate font-bold text-white">{adminName}</p>
+            <p className="mt-0.5 text-stone-400">Tổng đài đặt vé: {COMPANY_INFO.hotline}</p>
           </div>
-          <a
-            href={COMPANY_INFO.ticketLookupUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-center gap-2 rounded-xl border border-stone-700 bg-[#262022] px-3 py-2 text-xs font-bold text-[#fbbf24] transition-colors hover:bg-[#33292c]"
-          >
-            <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Cổng Tra cứu Sbus</span>
-          </a>
           <Link
             to="/"
             className="flex items-center justify-center gap-2 rounded-xl border border-stone-700 px-3 py-2 text-xs font-bold text-stone-300 transition-colors hover:bg-[#2c2426] hover:text-white"
@@ -1544,8 +1662,8 @@ export function AdminPage() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Admin Monitoring Bar */}
-        <header className="sticky top-0 z-30 flex h-[73px] items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
+        {/* Clean, Decluttered Top Bar */}
+        <header className="sticky top-0 z-30 flex h-[73px] items-center justify-between gap-3 border-b border-stone-200 bg-white/95 px-4 backdrop-blur-md sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1561,22 +1679,20 @@ export function AdminPage() {
               </h1>
               <div className="flex items-center gap-2 text-[11px] font-semibold">
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
-                    isBackendConnected
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-amber-50 text-amber-700'
+                  className={`inline-flex items-center gap-1.5 ${
+                    isBackendConnected ? 'text-emerald-700' : 'text-amber-700'
                   }`}
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`h-2 w-2 rounded-full ${
                       isBackendConnected ? 'bg-emerald-500' : 'bg-amber-500'
                     }`}
                   />
-                  {isBackendConnected ? 'Backend Online' : 'Chế độ Local'}
+                  {isBackendConnected ? 'Hệ thống đang hoạt động' : 'Đang mất kết nối máy chủ'}
                 </span>
                 {lastSyncedAt && (
                   <span className="hidden text-gray-400 sm:inline">
-                    Đồng bộ lúc {lastSyncedAt}
+                    · Cập nhật {lastSyncedAt}
                   </span>
                 )}
               </div>
@@ -1593,8 +1709,8 @@ export function AdminPage() {
               onClick={() => void handleToggleOnlineBooking()}
               title={
                 currentSettings.onlineBookingEnabled
-                  ? 'Nhấn để TẮT chế độ bán vé online trên web'
-                  : 'Nhấn để BẬT lại chế độ bán vé online trên web'
+                  ? 'Nhấn để TẮT bán vé online trên website'
+                  : 'Nhấn để BẬT lại bán vé online trên website'
               }
               className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-xs font-extrabold transition-all disabled:opacity-60 ${
                 currentSettings.onlineBookingEnabled
@@ -1622,33 +1738,18 @@ export function AdminPage() {
               </span>
             </button>
 
-            {/* E2E Encryption Indicator + Quick PII Mask Toggle */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('security')}
-              title={
-                activeCryptoChannel
-                  ? `Đang mã hóa đầu cuối AES-256-GCM (Kênh: ${activeCryptoChannel.slice(0, 8)}...)`
-                  : 'Mở Trung tâm bảo mật'
-              }
-              className="hidden h-10 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-extrabold text-emerald-700 transition-colors hover:bg-emerald-100 xl:inline-flex"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>AES-256-GCM</span>
-            </button>
-
             <button
               type="button"
               onClick={() => setMaskSensitiveUi((v) => !v)}
               title={
                 maskSensitiveUi
-                  ? 'Đang che SĐT & doanh thu — bấm để hiện lại'
-                  : 'Che SĐT khách & doanh thu trên màn hình'
+                  ? 'Đang ẩn SĐT khách & doanh thu — bấm để hiện lại'
+                  : 'Ẩn SĐT khách & doanh thu trên màn hình'
               }
               className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
                 maskSensitiveUi
                   ? 'border-[#b91c1c] bg-red-50 text-[#991b1b]'
-                  : 'border-gray-200 bg-white text-gray-700 hover:border-stone-300'
+                  : 'border-stone-200 bg-white text-gray-700 hover:border-stone-300'
               }`}
             >
               {maskSensitiveUi ? (
@@ -1656,36 +1757,29 @@ export function AdminPage() {
               ) : (
                 <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               )}
-              <span className="hidden md:inline">{maskSensitiveUi ? 'Đang che PII' : 'Che PII'}</span>
+              <span className="hidden md:inline">{maskSensitiveUi ? 'Đang ẩn SĐT' : 'Ẩn SĐT'}</span>
             </button>
-
-            <label className="hidden cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-600 xl:inline-flex">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#b91c1c]"
-              />
-              <span>Tự làm mới 30s</span>
-            </label>
 
             <button
               type="button"
               onClick={() => void loadOverview(false)}
               disabled={isLoading}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 transition-colors hover:border-[#b91c1c] hover:text-[#b91c1c]"
+              title="Tải lại dữ liệu mới nhất"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white text-gray-700 transition-colors hover:border-[#b91c1c] hover:text-[#b91c1c]"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Làm mới</span>
+              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
             </button>
 
             <button
               type="button"
-              onClick={handleExportCsv}
-              className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold text-white"
+              onClick={() => {
+                setActiveTab('seats');
+                showToast('success', 'Chọn ghế trống trên sơ đồ bên dưới để xuất vé tại quầy!');
+              }}
+              className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-extrabold text-white"
             >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Xuất CSV</span>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Bán vé quầy</span>
             </button>
           </div>
         </header>
@@ -1756,256 +1850,7 @@ export function AdminPage() {
           {/* ==================== TAB 1: OVERVIEW ==================== */}
           {activeTab === 'overview' && overview && (
             <div className="space-y-6">
-              {/* Online Booking Control Panel Card */}
-              <div
-                className={`rounded-2xl border-2 p-5 shadow-xs transition-colors ${
-                  currentSettings.onlineBookingEnabled
-                    ? 'border-emerald-200 bg-white'
-                    : 'border-rose-300 bg-rose-50/50'
-                }`}
-              >
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex items-start gap-3.5">
-                    <span
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-                        currentSettings.onlineBookingEnabled
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-rose-100 text-rose-700'
-                      }`}
-                    >
-                      <SlidersHorizontal className="h-6 w-6" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-extrabold text-[#1c1917]">
-                          Chế độ Bán Vé Online trên Website
-                        </h2>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold uppercase ${
-                            currentSettings.onlineBookingEnabled
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-rose-100 text-rose-700'
-                          }`}
-                        >
-                          {currentSettings.onlineBookingEnabled
-                            ? 'ĐANG MỞ BÁN ONLINE'
-                            : 'ĐANG TẠM NGƯNG'}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-gray-600">
-                        Khi tắt, toàn bộ nút Đặt vé trên Trang chủ, Lịch trình và API{' '}
-                        <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[11px]">
-                          POST /api/bookings
-                        </code>{' '}
-                        sẽ tự động khóa và hướng dẫn khách gọi Tổng đài{' '}
-                        <strong>{COMPANY_INFO.hotline}</strong> (Zalo chỉ tiếp nhận phản ánh & CSKH).
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={currentSettings.onlineBookingEnabled}
-                    disabled={isSavingSettings}
-                    onClick={() => void handleToggleOnlineBooking()}
-                    className={`inline-flex h-11 shrink-0 items-center justify-center gap-2.5 rounded-xl px-5 text-sm font-extrabold text-white shadow-sm transition-all disabled:opacity-60 ${
-                      currentSettings.onlineBookingEnabled
-                        ? 'bg-rose-600 hover:bg-rose-700'
-                        : 'bg-emerald-600 hover:bg-emerald-700'
-                    }`}
-                  >
-                    <Power className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      {currentSettings.onlineBookingEnabled
-                        ? 'Tắt bán vé online'
-                        : 'Bật lại bán vé online'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Custom Notice Editor when Paused */}
-                <form
-                  onSubmit={handleSaveBookingNotice}
-                  className="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:items-center"
-                >
-                  <label htmlFor="admin-booking-notice" className="sr-only">
-                    Thông báo hiển thị khi tạm ngưng bán vé online
-                  </label>
-                  <input
-                    id="admin-booking-notice"
-                    type="text"
-                    value={noticeDraft}
-                    onChange={(e) => setNoticeDraft(e.target.value)}
-                    placeholder="Nội dung thông báo hiển thị cho khách khi tạm tắt bán vé online..."
-                    className="h-10 flex-1 rounded-xl border border-gray-200 bg-white px-3.5 text-xs font-semibold text-[#1c1917] focus:border-[#b91c1c] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isSavingSettings}
-                    className="tl-btn-sky inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white disabled:opacity-60"
-                  >
-                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Lưu thông báo</span>
-                  </button>
-                </form>
-
-                {/* Active System Config Summary Pills */}
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-gray-500">
-                  <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">
-                    Trung chuyển: Chỉ nội thành TP. Đồng Hới
-                  </span>
-                  <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-700">
-                    Tra cứu vé: {COMPANY_INFO.ticketLookupUrl}
-                  </span>
-                  <span className="rounded-full bg-amber-50 px-3 py-1 text-[#d97706]">
-                    {overview.tripsStatus.length} chuyến xe / ngày (dùng chung sơ đồ 24 cabin theo điểm đón)
-                  </span>
-                </div>
-              </div>
-
-              {/* VietQR Bank Account Config Card with Live Preview */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-                <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-                  <form onSubmit={handleSaveVietQr} className="space-y-4 lg:col-span-8">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#991b1b]">
-                        <QrCode className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                      <div>
-                        <h2 className="text-base font-extrabold text-[#1c1917]">
-                          Cấu hình tài khoản nhận tiền VietQR QuickLink
-                        </h2>
-                        <p className="text-xs text-gray-500">
-                          Mã QR sẽ tự động tạo theo đúng số tiền và mã vé ở bước Thanh toán trên web
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                          Ngân hàng nhận tiền
-                        </label>
-                        <select
-                          value={qrBankId}
-                          onChange={(e) => setQrBankId(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
-                        >
-                          {VIETQR_BANKS.map((bank) => (
-                            <option key={bank.id} value={bank.id}>
-                              {bank.name} ({bank.id})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                          Số tài khoản
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={qrAccountNo}
-                          onChange={(e) => setQrAccountNo(e.target.value)}
-                          placeholder="Nhập số tài khoản ngân hàng..."
-                          className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] tabular-nums focus:border-[#b91c1c] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                          Tên chủ tài khoản (Không dấu)
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={qrAccountName}
-                          onChange={(e) => setQrAccountName(e.target.value.toUpperCase())}
-                          placeholder="NGUYEN NHAT HAI"
-                          className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] uppercase focus:border-[#b91c1c] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                          Mẫu hiển thị VietQR
-                        </label>
-                        <select
-                          value={qrTemplate}
-                          onChange={(e) =>
-                            setQrTemplate(
-                              e.target.value as 'compact2' | 'compact' | 'qr_only' | 'print',
-                            )
-                          }
-                          className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
-                        >
-                          <option value="compact2">Compact 2 (Đầy đủ thông tin & logo)</option>
-                          <option value="compact">Compact (Gọn nhẹ)</option>
-                          <option value="qr_only">QR Only (Chỉ mã QR)</option>
-                          <option value="print">Print (Bản in quầy)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={isSavingSettings}
-                      className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-5 text-xs font-extrabold text-white disabled:opacity-60"
-                    >
-                      <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Lưu cấu hình VietQR</span>
-                    </button>
-
-                    {/* Auto Webhook Integration Info Box (SePay / Casso) */}
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-gray-600">
-                      <p className="font-extrabold text-[#1c1917]">
-                        Tự động nhận tiền & nhảy xuất vé (Webhook SePay / Casso cho MB Bank):
-                      </p>
-                      <p className="mt-1">
-                        Endpoint:{' '}
-                        <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#b91c1c]">
-                          {typeof window !== 'undefined' ? window.location.origin : ''}/api/payments/webhook
-                        </code>
-                      </p>
-                      <p className="mt-1">
-                        Header xác thực:{' '}
-                        <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-gray-800">
-                          Authorization: Apikey haiha-vietqr-webhook-2026
-                        </code>
-                      </p>
-                      <p className="mt-1 text-[11px] text-gray-500">
-                        * Mẹo test ngay trên máy: mở màn hình QR Bước 3 ở tab khách → bấm nút{' '}
-                        <strong>Duyệt CK</strong> ở tab <em>Quản lý Vé đặt</em> → màn hình khách tự nhảy sang xuất vé sau 3 giây!
-                      </p>
-                    </div>
-                  </form>
-
-                  {/* Live Preview QR */}
-                  <div className="flex flex-col items-center rounded-2xl border border-stone-200 bg-stone-50 p-4 text-center lg:col-span-4">
-                    <span className="mb-2 text-[11px] font-extrabold text-[#b91c1c] uppercase">
-                      Xem trước VietQR (350.000đ)
-                    </span>
-                    <div className="w-44 overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-xs">
-                      <img
-                        src={buildVietQrQuickLink({
-                          bankId: qrBankId,
-                          accountNo: qrAccountNo || '0777887777',
-                          accountName: qrAccountName || 'NGUYEN NHAT HAI',
-                          amount: 350000,
-                          addInfo: 'HAIHA HH260315 0905619619',
-                          template: qrTemplate,
-                        })}
-                        alt="Xem trước mã VietQR QuickLink"
-                        className="h-auto w-full rounded-lg object-contain"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Top KPI Cards */}
+              {/* Top KPI Cards — Executive Summary First */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between">
@@ -2026,7 +1871,7 @@ export function AdminPage() {
                 <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-500 uppercase">
-                      Vé đặt thành công
+                      Vé đã bán thành công
                     </span>
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#991b1b]">
                       <Ticket className="h-5 w-5" />
@@ -2035,13 +1880,13 @@ export function AdminPage() {
                   <p className="mt-3 text-2xl font-black text-[#1c1917] tabular-nums">
                     {overview.kpis.confirmedBookings}{' '}
                     <span className="text-sm font-bold text-gray-400">
-                      / {overview.kpis.totalBookings} vé
+                      / {overview.kpis.totalBookings} đơn
                     </span>
                   </p>
                   <p className="mt-1 text-xs font-semibold text-gray-500">
                     {overview.kpis.totalBookedSeats} ghế đã bán
                     {(overview.kpis.pendingPaymentBookings ?? 0) > 0
-                      ? ` · ${overview.kpis.pendingPaymentBookings} giữ chỗ chờ CK`
+                      ? ` · ${overview.kpis.pendingPaymentBookings} chờ CK`
                       : ''}
                     {' · '}
                     {overview.kpis.cancelledBookings} hủy/hết hạn
@@ -2068,10 +1913,14 @@ export function AdminPage() {
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('contacts')}
+                  className="rounded-2xl border border-gray-100 bg-white p-5 text-left shadow-xs transition-colors hover:border-rose-200 hover:bg-rose-50/30"
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-500 uppercase">
-                      Yêu cầu CSKH mới
+                      Tin nhắn khách cần xử lý
                     </span>
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
                       <MessageSquare className="h-5 w-5" />
@@ -2081,12 +1930,12 @@ export function AdminPage() {
                     {overview.kpis.unreadContacts}
                   </p>
                   <p className="mt-1 text-xs font-semibold text-gray-500">
-                    Tổng cộng {overview.kpis.totalContacts} tin nhắn từ trang Liên hệ
+                    Tổng cộng {overview.kpis.totalContacts} liên hệ · Bấm để xem →
                   </p>
-                </div>
+                </button>
               </div>
 
-              {/* Charts + Server Health Row */}
+              {/* Charts + Direction Split Row */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Revenue Bar Chart */}
                 <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs lg:col-span-7">
@@ -2130,7 +1979,7 @@ export function AdminPage() {
                   )}
                 </div>
 
-                {/* Direction Split + System Health */}
+                {/* Direction Split + Simple System Status */}
                 <div className="space-y-5 lg:col-span-5">
                   <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
                     <h2 className="mb-4 text-base font-extrabold text-[#1c1917]">
@@ -2164,33 +2013,37 @@ export function AdminPage() {
                     </div>
                   </div>
 
-                  {/* System Health Monitor */}
+                  {/* Friendly System Summary */}
                   <div className="rounded-2xl border border-stone-800 bg-[#1c191b] p-5 text-white shadow-xs">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-2 text-sm font-extrabold">
                         <Server className="h-4 w-4 text-[#f3b8b8]" />
-                        Giám sát hạ tầng Web
+                        Tình trạng hệ thống
                       </span>
-                      <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 uppercase">
-                        {overview.health.status}
+                      <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                        Đang hoạt động
                       </span>
                     </div>
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
                       <div className="rounded-xl bg-white/10 p-2.5">
                         <dt className="text-stone-400">Lưu trữ dữ liệu</dt>
                         <dd className="mt-0.5 truncate font-bold">
-                          {overview.health.storageMode || overview.health.runtime}
+                          {overview.health.storageMode === 'upstash-redis-cloud'
+                            ? 'Cloud Redis (Bền vững)'
+                            : overview.health.storageMode === 'vercel-tmp-json'
+                              ? 'Tạm (/tmp) — Cần gắn DB'
+                              : 'Máy chủ Local'}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-white/10 p-2.5">
-                        <dt className="text-stone-400">Uptime</dt>
-                        <dd className="mt-0.5 font-bold tabular-nums">
-                          {formatUptime(overview.health.uptimeSeconds)}
-                        </dd>
-                      </div>
-                      <div className="rounded-xl bg-white/10 p-2.5">
-                        <dt className="text-stone-400">Tổng chuyến/ngày</dt>
+                        <dt className="text-stone-400">Số chuyến / ngày</dt>
                         <dd className="mt-0.5 font-bold">{overview.health.totalTrips} chuyến</dd>
+                      </div>
+                      <div className="rounded-xl bg-white/10 p-2.5">
+                        <dt className="text-stone-400">Tài khoản VietQR</dt>
+                        <dd className="mt-0.5 truncate font-bold tabular-nums">
+                          {qrBankId} · {qrAccountNo}
+                        </dd>
                       </div>
                       <div className="rounded-xl bg-white/10 p-2.5">
                         <dt className="text-stone-400">Bài viết Tin tức</dt>
@@ -2201,29 +2054,242 @@ export function AdminPage() {
                 </div>
               </div>
 
-              {/* Activity Audit Log */}
-              {overview.activityLogs && overview.activityLogs.length > 0 && (
-                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
-                  <h2 className="mb-3 text-base font-extrabold text-[#1c1917]">
-                    Nhật ký hoạt động hệ thống gần đây
-                  </h2>
-                  <ul className="divide-y divide-gray-100 text-xs">
-                    {overview.activityLogs.slice(0, 6).map((log) => (
-                      <li key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-red-50 px-2 py-0.5 font-bold text-[#991b1b]">
-                            {log.actor}
-                          </span>
-                          <span className="font-semibold text-gray-700">{log.detail}</span>
-                        </div>
-                        <span className="text-gray-400 tabular-nums">
-                          {formatDateTimeVi(log.timestamp)}
+              {/* Collapsible Online Booking & VietQR Settings Card (Clean by default) */}
+              <div className="rounded-2xl border border-stone-200 bg-white shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                        currentSettings.onlineBookingEnabled
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-extrabold text-[#1c1917] sm:text-base">
+                          Cài đặt bán vé Online & Tài khoản nhận tiền VietQR
+                        </h2>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                            currentSettings.onlineBookingEnabled
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {currentSettings.onlineBookingEnabled
+                            ? 'Đang mở bán online'
+                            : 'Đang tạm tắt online'}
                         </span>
-                      </li>
-                    ))}
-                  </ul>
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        VietQR hiện tại: <strong>{qrBankId}</strong> · STK{' '}
+                        <strong className="tabular-nums">{qrAccountNo}</strong> ({qrAccountName})
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowOverviewConfig((v) => !v)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-xs font-bold text-[#1c1917] hover:bg-stone-100"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{showOverviewConfig ? 'Thu gọn cài đặt' : 'Chỉnh sửa cài đặt'}</span>
+                  </button>
                 </div>
-              )}
+
+                {showOverviewConfig && (
+                  <div className="space-y-5 border-t border-stone-100 p-4 sm:p-5">
+                    {/* Online Booking Toggle + Custom Notice */}
+                    <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-sm font-extrabold text-[#1c1917]">
+                            Trạng thái bán vé tự động trên Website
+                          </p>
+                          <p className="mt-0.5 text-xs text-gray-600">
+                            Khi tắt, nút Đặt vé trên web sẽ hướng dẫn khách gọi Tổng đài{' '}
+                            <strong>{COMPANY_INFO.hotline}</strong>. Nhân viên vẫn bán vé tại quầy
+                            bình thường.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={currentSettings.onlineBookingEnabled}
+                          disabled={isSavingSettings}
+                          onClick={() => void handleToggleOnlineBooking()}
+                          className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold text-white shadow-sm transition-all disabled:opacity-60 ${
+                            currentSettings.onlineBookingEnabled
+                              ? 'bg-rose-600 hover:bg-rose-700'
+                              : 'bg-emerald-600 hover:bg-emerald-700'
+                          }`}
+                        >
+                          <Power className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            {currentSettings.onlineBookingEnabled
+                              ? 'Tắt bán vé online'
+                              : 'Bật lại bán vé online'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <form
+                        onSubmit={handleSaveBookingNotice}
+                        className="mt-3 flex flex-col gap-2 border-t border-stone-200 pt-3 sm:flex-row sm:items-center"
+                      >
+                        <label htmlFor="admin-booking-notice" className="sr-only">
+                          Thông báo hiển thị khi tạm ngưng bán vé online
+                        </label>
+                        <input
+                          id="admin-booking-notice"
+                          type="text"
+                          value={noticeDraft}
+                          onChange={(e) => setNoticeDraft(e.target.value)}
+                          placeholder="Nội dung thông báo hiển thị cho khách khi tạm tắt bán vé online..."
+                          className="h-10 flex-1 rounded-xl border border-gray-200 bg-white px-3.5 text-xs font-semibold text-[#1c1917] focus:border-[#b91c1c] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isSavingSettings}
+                          className="tl-btn-sky inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white disabled:opacity-60"
+                        >
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Lưu thông báo</span>
+                        </button>
+                      </form>
+                    </div>
+
+                    {/* VietQR Account Settings + Live Preview */}
+                    <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+                      <form onSubmit={handleSaveVietQr} className="space-y-4 lg:col-span-8">
+                        <div className="flex items-center gap-2">
+                          <QrCode className="h-4 w-4 text-[#991b1b]" aria-hidden="true" />
+                          <h3 className="text-sm font-extrabold text-[#1c1917]">
+                            Tài khoản ngân hàng nhận chuyển khoản VietQR
+                          </h3>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
+                              Ngân hàng nhận tiền
+                            </label>
+                            <select
+                              value={qrBankId}
+                              onChange={(e) => setQrBankId(e.target.value)}
+                              className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
+                            >
+                              {VIETQR_BANKS.map((bank) => (
+                                <option key={bank.id} value={bank.id}>
+                                  {bank.name} ({bank.id})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
+                              Số tài khoản
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={qrAccountNo}
+                              onChange={(e) => setQrAccountNo(e.target.value)}
+                              placeholder="Nhập số tài khoản ngân hàng..."
+                              className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] tabular-nums focus:border-[#b91c1c] focus:bg-white focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
+                              Tên chủ tài khoản (Không dấu)
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={qrAccountName}
+                              onChange={(e) => setQrAccountName(e.target.value.toUpperCase())}
+                              placeholder="NGUYEN NHAT HAI"
+                              className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] uppercase focus:border-[#b91c1c] focus:bg-white focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
+                              Mẫu hiển thị QR
+                            </label>
+                            <select
+                              value={qrTemplate}
+                              onChange={(e) =>
+                                setQrTemplate(
+                                  e.target.value as 'compact2' | 'compact' | 'qr_only' | 'print',
+                                )
+                              }
+                              className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-xs font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
+                            >
+                              <option value="compact2">Compact 2 (Đầy đủ thông tin & logo)</option>
+                              <option value="compact">Compact (Gọn nhẹ)</option>
+                              <option value="qr_only">QR Only (Chỉ mã QR)</option>
+                              <option value="print">Print (Bản in quầy)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isSavingSettings}
+                          className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-5 text-xs font-extrabold text-white disabled:opacity-60"
+                        >
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Lưu cấu hình VietQR</span>
+                        </button>
+
+                        <details className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-gray-600">
+                          <summary className="cursor-pointer font-bold text-[#1c1917]">
+                            Thông tin kết nối Webhook tự động đối soát (dành cho kỹ thuật)
+                          </summary>
+                          <p className="mt-2">
+                            Endpoint:{' '}
+                            <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#b91c1c]">
+                              {typeof window !== 'undefined' ? window.location.origin : ''}/api/payments/webhook
+                            </code>
+                          </p>
+                          <p className="mt-1">
+                            Header xác thực:{' '}
+                            <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-gray-800">
+                              Authorization: Apikey haiha-vietqr-webhook-2026
+                            </code>
+                          </p>
+                        </details>
+                      </form>
+
+                      <div className="flex flex-col items-center rounded-2xl border border-stone-200 bg-stone-50 p-4 text-center lg:col-span-4">
+                        <span className="mb-2 text-[11px] font-extrabold text-[#b91c1c] uppercase">
+                          Xem trước VietQR (350.000đ)
+                        </span>
+                        <div className="w-40 overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-xs">
+                          <img
+                            src={buildVietQrQuickLink({
+                              bankId: qrBankId,
+                              accountNo: qrAccountNo || '0777887777',
+                              accountName: qrAccountName || 'NGUYEN NHAT HAI',
+                              amount: 350000,
+                              addInfo: 'HAIHA HH260315 0905619619',
+                              template: qrTemplate,
+                            })}
+                            alt="Xem trước mã VietQR QuickLink"
+                            className="h-auto w-full rounded-lg object-contain"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Recent Bookings Quick Table */}
               <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
@@ -2304,69 +2370,115 @@ export function AdminPage() {
                   </table>
                 </div>
               </div>
+
+              {/* Activity Audit Log */}
+              {overview.activityLogs && overview.activityLogs.length > 0 && (
+                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
+                  <h2 className="mb-3 text-base font-extrabold text-[#1c1917]">
+                    Nhật ký thao tác gần đây
+                  </h2>
+                  <ul className="divide-y divide-gray-100 text-xs">
+                    {overview.activityLogs.slice(0, 6).map((log) => (
+                      <li
+                        key={log.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-md bg-red-50 px-2 py-0.5 font-bold text-[#991b1b]">
+                            {log.actor}
+                          </span>
+                          <span className="font-semibold text-gray-700">{log.detail}</span>
+                        </div>
+                        <span className="text-gray-400 tabular-nums">
+                          {formatDateTimeVi(log.timestamp)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 
-          {/* ==================== TAB 2: BMS SEAT MONITOR ==================== */}
+          {/* ==================== TAB 2: SEAT MAP & COUNTER BOOKING ==================== */}
           {activeTab === 'seats' && overview && (
             <div className="space-y-5">
-              {/* Date + Trip Selector Strip (BMS Style) */}
+              {/* Date + 4-Bus Selector Strip */}
               <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-xs sm:p-5">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="w-full sm:w-64">
-                    <DatePickerField
-                      id="admin-bms-date"
-                      label="Ngày khởi hành giám sát"
-                      compact
-                      value={selectedDate}
-                      onChange={(next) => {
-                        setSelectedDate(next);
-                        setSelectedSeatDetail(null);
-                      }}
-                    />
-                  </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { id: 'all', label: `Tất cả (${overview.tripsStatus.length})` },
-                          { id: 'qb-dn', label: 'QB / QT → Đà Nẵng' },
-                          { id: 'dn-qb', label: 'Đà Nẵng → QB' },
-                        ] as const
-                      ).map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setBmsDirFilter(tab.id)}
-                          className={`rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                            bmsDirFilter === tab.id
-                              ? 'bg-[#b91c1c] text-white'
-                              : 'bg-stone-100 text-stone-600 hover:bg-red-50 hover:text-[#991b1b]'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="w-48 sm:w-56">
+                      <DatePickerField
+                        id="admin-bms-date"
+                        label="Ngày khởi hành"
+                        compact
+                        value={selectedDate}
+                        onChange={(next) => {
+                          setSelectedDate(next);
+                          setSelectedFreeCabins([]);
+                          setSelectedSeatDetail(null);
+                        }}
+                      />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!activeTrip) return;
-                        printManifestSheet({
-                          trip: activeTrip,
-                          travelDate: selectedDate,
-                          bookings: activeTripBookings,
-                          adminLockedCabins: activeTrip.adminLockedCabins,
-                          driverName: manifestDriver,
-                          assistantName: manifestAssistant,
-                        });
-                      }}
-                      className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white"
-                    >
-                      <Printer className="h-4 w-4" />
-                      <span>In phơi xe</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(shiftIsoDate(selectedDate, -1));
+                          setSelectedFreeCabins([]);
+                          setSelectedSeatDetail(null);
+                        }}
+                        className="h-10 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-stone-700 hover:bg-stone-100"
+                      >
+                        ← Hôm trước
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(getTodayIso());
+                          setSelectedFreeCabins([]);
+                          setSelectedSeatDetail(null);
+                        }}
+                        className={`h-10 rounded-xl border px-3 text-xs font-bold transition-colors ${
+                          selectedDate === getTodayIso()
+                            ? 'border-[#b91c1c] bg-red-50 text-[#991b1b]'
+                            : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        Hôm nay
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDate(shiftIsoDate(selectedDate, 1));
+                          setSelectedFreeCabins([]);
+                          setSelectedSeatDetail(null);
+                        }}
+                        className="h-10 rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-stone-700 hover:bg-stone-100"
+                      >
+                        Ngày sau →
+                      </button>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!activeTrip) return;
+                      printManifestSheet({
+                        trip: activeTrip,
+                        travelDate: selectedDate,
+                        bookings: activeTripBookings,
+                        adminLockedCabins: activeTrip.adminLockedCabins,
+                        driverName: manifestDriver,
+                        assistantName: manifestAssistant,
+                      });
+                    }}
+                    className="tl-btn-sky inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white"
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>In phơi xe</span>
+                  </button>
                 </div>
 
                 {/* Crew Info Row for Manifest Printout */}
@@ -2399,68 +2511,67 @@ export function AdminPage() {
                   )}
                 </div>
 
-                {/* Clean 4-Bus BMS Selector Grid (Shared 24-Cabin Map per Physical Bus) */}
+                {/* Clean 4-Bus Selector Grid (All 4 buses visible side-by-side) */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {overview.tripsStatus
-                    .filter((trip) => bmsDirFilter === 'all' || trip.direction === bmsDirFilter)
-                    .map((trip) => {
-                      const active = activeTrip?.id === trip.id;
-                      return (
-                        <button
-                          key={trip.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedTripId(trip.id);
-                            setSelectedSeatDetail(null);
-                          }}
-                          className={`rounded-2xl border-2 p-3.5 text-left transition-all ${
-                            active
-                              ? 'border-[#b91c1c] bg-red-50/70 shadow-sm'
-                              : 'border-stone-200 bg-stone-50/70 hover:border-stone-300 hover:bg-white'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-lg font-black text-[#1c1917] tabular-nums">
-                              {trip.departureTime}
+                  {overview.tripsStatus.map((trip) => {
+                    const active = activeTrip?.id === trip.id;
+                    return (
+                      <button
+                        key={trip.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTripId(trip.id);
+                          setSelectedFreeCabins([]);
+                          setSelectedSeatDetail(null);
+                        }}
+                        className={`rounded-2xl border-2 p-3.5 text-left transition-all ${
+                          active
+                            ? 'border-[#b91c1c] bg-red-50/70 shadow-sm'
+                            : 'border-stone-200 bg-stone-50/70 hover:border-stone-300 hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-lg font-black text-[#1c1917] tabular-nums">
+                            {trip.departureTime}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                              trip.occupancyRate >= 70
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-red-50 text-[#991b1b]'
+                            }`}
+                          >
+                            {trip.occupiedCabins.length}/{trip.totalCabins} ghế
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-[#b91c1c]">
+                            {trip.direction === 'qb-dn'
+                              ? 'Quảng Bình → Đà Nẵng'
+                              : 'Đà Nẵng → Quảng Bình'}
+                          </span>
+                          {trip.plateNumber && (
+                            <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-gray-500 ring-1 ring-gray-200">
+                              {trip.plateNumber}
                             </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                                trip.occupancyRate >= 70
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-red-50 text-[#991b1b]'
-                              }`}
-                            >
-                              {trip.occupiedCabins.length}/{trip.totalCabins} ghế
-                            </span>
-                          </div>
-                          <div className="mt-1 flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-[#b91c1c]">
-                              {trip.direction === 'qb-dn'
-                                ? 'Quảng Bình → Đà Nẵng'
-                                : 'Đà Nẵng → Quảng Bình'}
-                            </span>
-                            {trip.plateNumber && (
-                              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-gray-500 ring-1 ring-gray-200">
-                                {trip.plateNumber}
-                              </span>
-                            )}
-                          </div>
-                          {trip.pickupStops && trip.pickupStops.length > 1 ? (
-                            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-gray-500">
-                              {trip.pickupStops.map((s) => `${s.location} ${s.time}`).join(' · ')}
-                            </p>
-                          ) : (
-                            <p className="mt-1.5 truncate text-[11px] text-gray-500">
-                              Đón: {trip.pickupPoint}
-                            </p>
                           )}
-                        </button>
-                      );
-                    })}
+                        </div>
+                        {trip.pickupStops && trip.pickupStops.length > 1 ? (
+                          <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-gray-500">
+                            {trip.pickupStops.map((s) => `${s.location} ${s.time}`).join(' · ')}
+                          </p>
+                        ) : (
+                          <p className="mt-1.5 truncate text-[11px] text-gray-500">
+                            Đón: {trip.pickupPoint}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Active Trip Seat Map + Manifest */}
+              {/* Active Trip Seat Map + Quick Action Panel & Manifest */}
               {activeTrip && (
                 <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
                   {/* Interactive 2-Deck Cabin Map */}
@@ -2483,26 +2594,22 @@ export function AdminPage() {
                       </span>
                     </div>
 
-                    {/* Legend */}
-                    <div className="mb-5 flex flex-wrap items-center gap-3 text-xs font-semibold">
+                    {/* Clean 4-Item Legend */}
+                    <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-stone-700">
                       <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3.5 w-3.5 rounded bg-[#b91c1c]" /> Đã thanh toán
+                        <span className="h-3.5 w-3.5 rounded bg-[#b91c1c]" /> Đã bán
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-3.5 w-3.5 rounded border-2 border-dashed border-violet-400 bg-violet-50" />{' '}
-                        Đang giữ chỗ chờ CK (10p)
+                        Chờ chuyển khoản
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-3.5 w-3.5 rounded border border-amber-400 bg-amber-100" />{' '}
-                        Admin đã khóa
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3.5 w-3.5 rounded border border-gray-300 bg-gray-200" />{' '}
-                        Khóa mặc định
+                        Đã khóa
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-3.5 w-3.5 rounded border-2 border-stone-300 bg-white" />{' '}
-                        Trống (Click để khóa)
+                        Còn trống (bấm để chọn bán)
                       </span>
                     </div>
 
@@ -2512,42 +2619,164 @@ export function AdminPage() {
                     </div>
                   </div>
 
-                  {/* Right: Seat Inspector + Trip Passenger Manifest */}
+                  {/* Right: Quick Action Panel + Trip Passenger Manifest */}
                   <div className="space-y-5 xl:col-span-5">
-                    {selectedSeatDetail && (
-                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-5">
-                        <h3 className="text-sm font-extrabold text-[#1c1917] uppercase">
-                          Chi tiết Cabin {selectedSeatDetail.cabin}
-                        </h3>
-                        {selectedSeatDetail.booking ? (
-                          <div className="mt-3 space-y-1.5 text-sm">
-                            <p>
-                              Mã vé:{' '}
-                              <strong className="text-[#b91c1c]">
-                                {selectedSeatDetail.booking.ticketCode}
+                    {/* Case 1: Empty seat(s) selected → 1-Click Quick Counter Booking or Lock */}
+                    {selectedFreeCabins.length > 0 ? (
+                      <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50/40 p-5 shadow-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-extrabold text-emerald-950">
+                              Bán vé nhanh tại quầy
+                            </h3>
+                            <p className="mt-0.5 text-xs text-emerald-800">
+                              Đang chọn ghế:{' '}
+                              <strong className="font-black">
+                                {selectedFreeCabins.join(', ')}
+                              </strong>{' '}
+                              · Tổng{' '}
+                              <strong className="font-black text-[#d97706] tabular-nums">
+                                {formatVnd(selectedFreeCabins.length * activeTrip.price)}
                               </strong>
                             </p>
-                            <p>
-                              Hành khách: <strong>{selectedSeatDetail.booking.passengerName}</strong>
-                            </p>
-                            <p>
-                              SĐT:{' '}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFreeCabins([]);
+                              setSelectedSeatDetail(null);
+                            }}
+                            className="rounded-lg px-2 py-1 text-xs font-bold text-stone-500 hover:bg-white hover:text-stone-800"
+                          >
+                            Bỏ chọn
+                          </button>
+                        </div>
+
+                        <form
+                          onSubmit={(e) => void handleQuickSeatBooking(e, false)}
+                          className="mt-3.5 space-y-2.5"
+                        >
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            <input
+                              type="text"
+                              required
+                              value={quickBookName}
+                              onChange={(e) => setQuickBookName(e.target.value)}
+                              placeholder="Họ tên hành khách *"
+                              className="h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-[#1c1917] focus:border-emerald-600 focus:outline-none"
+                            />
+                            <input
+                              type="tel"
+                              required
+                              value={quickBookPhone}
+                              onChange={(e) => setQuickBookPhone(e.target.value)}
+                              placeholder="Số điện thoại *"
+                              className="h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-[#1c1917] tabular-nums focus:border-emerald-600 focus:outline-none"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={quickBookNote}
+                            onChange={(e) => setQuickBookNote(e.target.value)}
+                            placeholder="Điểm đón / Ghi chú trung chuyển (không bắt buộc)"
+                            className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-[#1c1917] focus:border-emerald-600 focus:outline-none"
+                          />
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="submit"
+                              disabled={isQuickBooking}
+                              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                              <span>{isQuickBooking ? 'Đang xuất...' : 'Xuất vé'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isQuickBooking || !quickBookName.trim() || !quickBookPhone.trim()}
+                              onClick={(e) => void handleQuickSeatBooking(e as unknown as FormEvent, true)}
+                              className="tl-btn-sky inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-extrabold text-white disabled:opacity-50"
+                            >
+                              <Printer className="h-4 w-4" aria-hidden="true" />
+                              <span>Xuất & In vé</span>
+                            </button>
+                          </div>
+                        </form>
+
+                        <div className="mt-3 flex items-center justify-between border-t border-emerald-200/70 pt-3 text-xs">
+                          <span className="text-stone-600">Không muốn bán online ghế này?</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              for (const c of [...selectedFreeCabins]) {
+                                await handleToggleLockCabin(c);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              Khóa {selectedFreeCabins.length > 1 ? `${selectedFreeCabins.length} ghế` : `ghế ${selectedFreeCabins[0]}`}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : selectedSeatDetail ? (
+                      <div className="rounded-2xl border border-stone-200 bg-stone-50 p-5">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-sm font-extrabold text-[#1c1917] uppercase">
+                            Chi tiết ghế {selectedSeatDetail.cabin}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSeatDetail(null)}
+                            className="rounded-lg p-1 text-stone-400 hover:bg-white hover:text-stone-700"
+                            aria-label="Đóng chi tiết ghế"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {selectedSeatDetail.booking ? (
+                          <div className="mt-3 space-y-2 text-sm">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-stone-500">Mã vé</span>
+                              <strong className="font-extrabold text-[#b91c1c] tabular-nums">
+                                {selectedSeatDetail.booking.ticketCode}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-stone-500">Hành khách</span>
+                              <strong className="text-[#1c1917]">
+                                {selectedSeatDetail.booking.passengerName}
+                              </strong>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-stone-500">Số điện thoại</span>
                               <a
                                 href={`tel:${selectedSeatDetail.booking.passengerPhone}`}
-                                className="font-bold text-[#b91c1c] underline"
+                                className="font-bold text-[#b91c1c] tabular-nums underline"
                               >
-                                {selectedSeatDetail.booking.passengerPhone}
+                                {maskPhoneText(selectedSeatDetail.booking.passengerPhone, maskSensitiveUi)}
                               </a>
-                            </p>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-stone-500">Ghế / Tổng tiền</span>
+                              <strong className="text-[#d97706] tabular-nums">
+                                {selectedSeatDetail.booking.cabins.join(', ')} ·{' '}
+                                {formatVnd(selectedSeatDetail.booking.totalPrice)}
+                              </strong>
+                            </div>
                             {selectedSeatDetail.booking.passengerNote && (
-                              <p className="text-xs text-gray-600">
+                              <p className="rounded-lg bg-white px-2.5 py-1.5 text-xs text-gray-600 ring-1 ring-stone-200">
                                 Ghi chú: {selectedSeatDetail.booking.passengerNote}
                               </p>
                             )}
+
                             {selectedSeatDetail.state === 'pending-hold' ? (
                               <div className="space-y-2 pt-2">
                                 <p className="rounded-lg bg-violet-100 px-2.5 py-1.5 text-xs font-bold text-violet-900">
-                                  Đang giữ chỗ tạm chờ chuyển khoản (CHƯA NHẬN TIỀN — tự hủy sau 10 phút)
+                                  Đang giữ chỗ chờ chuyển khoản (CHƯA NHẬN TIỀN — tự hủy sau 10 phút)
                                 </p>
                                 <div className="flex flex-wrap gap-2">
                                   <button
@@ -2555,7 +2784,7 @@ export function AdminPage() {
                                     onClick={() =>
                                       void handleTogglePaymentStatus(selectedSeatDetail.booking!)
                                     }
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
                                   >
                                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Duyệt thu tiền</span>
@@ -2567,7 +2796,7 @@ export function AdminPage() {
                                         selectedSeatDetail.booking!.ticketCode,
                                       )
                                     }
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100"
                                   >
                                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                     <span>Hủy giữ chỗ</span>
@@ -2575,7 +2804,7 @@ export function AdminPage() {
                                 </div>
                               </div>
                             ) : (
-                              <div className="pt-2">
+                              <div className="flex flex-wrap gap-2 pt-2">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -2585,40 +2814,85 @@ export function AdminPage() {
                                       issuerName: adminName,
                                     })
                                   }
-                                  className="tl-btn-sky inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-bold text-white"
+                                  className="tl-btn-sky inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white"
                                 >
                                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>In phiếu đặt chỗ</span>
                                 </button>
+                                <a
+                                  href={`tel:${selectedSeatDetail.booking.passengerPhone}`}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-[#1c1917] hover:bg-stone-100"
+                                >
+                                  <PhoneCall className="h-3.5 w-3.5 text-[#b91c1c]" aria-hidden="true" />
+                                  <span>Gọi khách</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = selectedSeatDetail.booking!;
+                                    if (
+                                      window.confirm(
+                                        `Hủy mã vé ${target.ticketCode} (${target.passengerName} - ghế ${target.cabins.join(', ')})?`,
+                                      )
+                                    ) {
+                                      void handleToggleBookingStatus(target);
+                                      setSelectedSeatDetail(null);
+                                    }
+                                  }}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Hủy vé</span>
+                                </button>
                               </div>
                             )}
                           </div>
+                        ) : selectedSeatDetail.state === 'admin-locked' ? (
+                          <div className="mt-3 space-y-3">
+                            <p className="text-xs text-stone-600">
+                              Ghế <strong>{selectedSeatDetail.cabin}</strong> hiện đang bị khóa (khách
+                              không đặt được trên web).
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleLockCabin(selectedSeatDetail.cabin)}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-xs font-extrabold text-white hover:bg-emerald-700"
+                            >
+                              <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Mở khóa ghế {selectedSeatDetail.cabin}</span>
+                            </button>
+                          </div>
                         ) : (
-                          <p className="mt-2 text-xs text-gray-600">
-                            Trạng thái hiện tại:{' '}
-                            <strong>
-                              {selectedSeatDetail.state === 'admin-locked'
-                                ? 'Admin đã khóa thủ công (bấm lại ghế để mở)'
-                                : 'Ghế đang trống'}
-                            </strong>
+                          <p className="mt-2 text-xs text-stone-600">
+                            Ghế <strong>{selectedSeatDetail.cabin}</strong> đang khóa mặc định cho
+                            chuyến này.
                           </p>
                         )}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50/60 p-4 text-xs leading-relaxed text-stone-600">
+                        <p className="font-extrabold text-[#1c1917]">Hướng dẫn thao tác nhanh:</p>
+                        <p className="mt-1">
+                          • Bấm vào <strong>ghế trống</strong> để chọn và <strong>bán vé nhanh tại quầy</strong> hoặc <strong>khóa ghế</strong>.
+                          <br />• Bấm vào <strong>ghế màu đỏ</strong> để xem thông tin khách, gọi điện hoặc in phiếu đặt chỗ.
+                          <br />• Bấm vào <strong>ghế màu vàng</strong> để mở khóa lại ghế.
+                        </p>
                       </div>
                     )}
 
                     <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
                       <div className="mb-3 flex items-center justify-between">
                         <h3 className="text-base font-extrabold text-[#1c1917]">
-                          Phơi xe hành khách ({activeTripBookings.length} đơn)
+                          Danh sách khách trên chuyến ({activeTripBookings.length} đơn)
                         </h3>
                         <span className="text-sm font-black text-[#d97706] tabular-nums">
-                          {formatVnd(activeTrip.dateRevenue)}
+                          {maskMoneyText(activeTrip.dateRevenue, maskSensitiveUi)}
                         </span>
                       </div>
 
                       {activeTripBookings.length === 0 ? (
                         <p className="rounded-xl bg-gray-50 py-8 text-center text-xs text-gray-400">
-                          Chưa có đơn đặt online cho chuyến {activeTrip.departureTime} ngày{' '}
+                          Chưa có vé nào cho chuyến {activeTrip.departureTime} ngày{' '}
                           {formatDateVi(selectedDate)}.
                         </p>
                       ) : (
@@ -2639,12 +2913,12 @@ export function AdminPage() {
                               <div className="mt-1 flex items-center justify-between text-gray-500">
                                 <a
                                   href={`tel:${b.passengerPhone}`}
-                                  className="font-bold text-[#b91c1c] hover:underline"
+                                  className="font-bold text-[#b91c1c] tabular-nums hover:underline"
                                 >
-                                  {b.passengerPhone}
+                                  {maskPhoneText(b.passengerPhone, maskSensitiveUi)}
                                 </a>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-extrabold text-[#d97706]">
+                                  <span className="font-extrabold text-[#d97706] tabular-nums">
                                     {formatVnd(b.totalPrice)}
                                   </span>
                                   <button
@@ -2729,6 +3003,15 @@ export function AdminPage() {
                     <option value="qb-dn">Quảng Bình → Đà Nẵng</option>
                     <option value="dn-qb">Đà Nẵng → Quảng Bình</option>
                   </select>
+
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 text-xs font-bold text-stone-700 hover:bg-stone-50"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>Xuất Excel / CSV</span>
+                  </button>
 
                   <button
                     type="button"
@@ -3177,6 +3460,20 @@ export function AdminPage() {
           {/* ==================== TAB 5: CONTACTS & CSKH ==================== */}
           {activeTab === 'contacts' && overview && (
             <div className="space-y-4">
+              {overview.health.storageMode === 'vercel-tmp-json' && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-950">
+                  <p className="font-extrabold">
+                    Lưu ý môi trường Vercel Serverless (bộ nhớ tạm /tmp):
+                  </p>
+                  <p className="mt-1 leading-relaxed text-amber-900">
+                    Trên Vercel hiện chưa gắn cơ sở dữ liệu dùng chung (Neon Postgres / Upstash
+                    Redis), nên yêu cầu gửi từ trang <code>/lienhe</code> có thể rơi vào một
+                    container serverless khác với trang quản trị này. Để đồng bộ vĩnh viễn 100% trên
+                    web thật, hãy gắn thêm Database trên Vercel Marketplace.
+                  </p>
+                </div>
+              )}
+
               {overview.contacts.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-12 text-center">
                   <MessageSquare className="mx-auto h-10 w-10 text-stone-300" />
@@ -3196,7 +3493,7 @@ export function AdminPage() {
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-base font-extrabold text-[#1c1917]">{c.name}</h3>
                           <span
@@ -3208,26 +3505,40 @@ export function AdminPage() {
                           >
                             {c.status === 'new' ? 'Chờ xử lý' : 'Đã xử lý'}
                           </span>
+                          <span className="font-mono text-[11px] font-semibold text-gray-400">
+                            {c.id}
+                          </span>
                           <span className="text-xs text-gray-400">
                             {formatDateTimeVi(c.createdAt)}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-gray-500">
-                          Chi nhánh: <strong>{c.branch}</strong> · SĐT:{' '}
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                          <span>
+                            Chi nhánh: <strong>{c.branch}</strong>
+                          </span>
+                          <span>· SĐT:</span>
                           <a
                             href={`tel:${c.phone}`}
-                            className="font-bold text-[#b91c1c] hover:underline"
+                            className="font-bold text-[#b91c1c] hover:underline tabular-nums"
                           >
-                            {c.phone}
+                            {maskPhoneText(c.phone, maskSensitiveUi)}
                           </a>
-                          {c.email ? ` · ${c.email}` : ''}
-                        </p>
+                          <a
+                            href={`https://zalo.me/${c.phone.replace(/[^\d]/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded bg-[#0068FF] px-1.5 py-0.5 text-[10px] font-bold text-white"
+                          >
+                            Zalo
+                          </a>
+                          {c.email && <span>· {c.email}</span>}
+                        </div>
                         {c.subject && (
                           <p className="mt-2 text-sm font-bold text-gray-800">
                             Chủ đề: {c.subject}
                           </p>
                         )}
-                        <p className="mt-1.5 rounded-xl bg-gray-50 p-3 text-sm text-gray-700">
+                        <p className="mt-1.5 rounded-xl bg-gray-50 p-3 text-sm whitespace-pre-line text-gray-700">
                           {c.message}
                         </p>
                       </div>
@@ -3399,96 +3710,47 @@ export function AdminPage() {
             </div>
           )}
 
-          {/* ==================== TAB 7: SYSTEM SECURITY CENTER ==================== */}
+          {/* ==================== TAB 7: SETTINGS & SECURITY (SIMPLIFIED) ==================== */}
           {activeTab === 'security' && overview && (
-            <div className="space-y-6">
-              {/* Top E2E Encryption & Security Status Banner */}
-              <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs">
-                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                  <div className="flex items-start gap-3.5">
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-                      <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-extrabold text-[#1c1917]">
-                          Mã hóa đầu cuối AES-256-GCM (Chống đọc dữ liệu DevTools F12)
-                        </h2>
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 uppercase">
-                          ĐANG HOẠT ĐỘNG
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-gray-600">
-                        Toàn bộ dữ liệu truyền tải giữa trình duyệt và máy chủ quản trị (mã bảo mật,
-                        mật khẩu, danh sách khách hàng, SĐT, doanh thu) đều được mã hóa bằng khóa
-                        phiên tạm <strong>ECDH P-256 + HKDF-SHA256 + AES-256-GCM</strong> không thể
-                        trích xuất. Khi mở <strong>F12 → Network</strong>, toàn bộ Request & Response
-                        chỉ hiển thị dạng chuỗi mã hóa <code>&#123;&quot;enc&quot;:1,&quot;iv&quot;:&quot;...&quot;,&quot;ct&quot;:&quot;...&quot;&#125;</code>.
-                      </p>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                        <span className="rounded-lg bg-stone-100 px-2.5 py-1 text-stone-700">
-                          Kênh mã hóa:{' '}
-                          <code className="font-mono font-bold text-[#991b1b]">
-                            {activeCryptoChannel
-                              ? `${activeCryptoChannel.slice(0, 12)}•••`
-                              : 'Đang khởi tạo'}
-                          </code>
-                        </span>
-                        <span className="rounded-lg bg-stone-100 px-2.5 py-1 text-stone-700">
-                          Mã Bước 1:{' '}
-                          <strong>
-                            {overview.security?.hasCustomSecurityCode
-                              ? 'Đã đặt mã riêng (băm scrypt)'
-                              : 'Đang dùng mã môi trường'}
-                          </strong>
-                        </span>
-                        <span className="rounded-lg bg-stone-100 px-2.5 py-1 text-stone-700">
-                          Mật khẩu Bước 2:{' '}
-                          <strong>
-                            {overview.security?.hasCustomPassword
-                              ? 'Đã đặt mật khẩu riêng (băm scrypt)'
-                              : 'Đang dùng mật khẩu môi trường'}
-                          </strong>
-                        </span>
-                        <span className="rounded-lg bg-stone-100 px-2.5 py-1 text-stone-700">
-                          Phiên bản token: <strong>v{overview.security?.tokenVersion ?? 1}</strong>
-                        </span>
-                      </div>
-                    </div>
+            <div className="space-y-5">
+              {/* Simple Reassuring Status Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-5 py-3.5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-extrabold text-emerald-950">
+                      Bảo vệ 2 lớp & Mã hóa dữ liệu đang bật
+                    </p>
+                    <p className="text-xs text-emerald-800/90">
+                      Mật khẩu, số điện thoại khách hàng và doanh thu được tự động mã hóa an toàn.
+                    </p>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={isSavingSecurity}
-                    onClick={() => void handleRotateCryptoKey()}
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-4 text-xs font-extrabold text-[#1c1917] transition-colors hover:border-[#b91c1c] hover:bg-red-50 hover:text-[#991b1b] disabled:opacity-60"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Đổi khóa phiên AES</span>
-                  </button>
                 </div>
+                <span className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white">
+                  An toàn
+                </span>
               </div>
 
-              {/* Row 2: Change Layer 1 Security Code + Change Layer 2 Admin Password */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {/* Card A: Change Layer 1 Security Code */}
+              {/* Row 1: Two Simple Cards — Change Security Code & Change Password */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                {/* Card 1: Layer 1 Security Code */}
                 <form
                   onSubmit={handleUpdateSecurityCode}
                   autoComplete="off"
-                  className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
+                  className="space-y-3.5 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-50 text-[#991b1b]">
-                        <KeyRound className="h-5 w-5" aria-hidden="true" />
+                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-50 text-[#991b1b]">
+                        <KeyRound className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <div>
-                        <h3 className="text-base font-extrabold text-[#1c1917]">
-                          Cài đặt Mã bảo mật Bước 1
+                        <h3 className="text-sm font-extrabold text-[#1c1917]">
+                          Đổi mã bảo mật (Bước 1)
                         </h3>
-                        <p className="text-xs text-gray-500">
-                          Mã bí mật yêu cầu ngay khi mở cổng Quản trị hệ thống
-                        </p>
+                        <p className="text-xs text-gray-500">Mã yêu cầu khi vào trang quản trị</p>
                       </div>
                     </div>
                     <button
@@ -3498,17 +3760,17 @@ export function AdminPage() {
                         setSecNewCode(gen);
                         setSecConfirmCode(gen);
                         setShowSecNewCode(true);
-                        showToast('success', 'Đã tạo mã bảo mật mạnh ngẫu nhiên — hãy sao lưu kỹ!');
+                        showToast('success', 'Đã tạo mã ngẫu nhiên — nhớ ghi lại trước khi lưu!');
                       }}
-                      className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] font-bold text-[#991b1b] hover:bg-red-50"
+                      className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-bold text-[#991b1b] hover:bg-red-50"
                     >
-                      Tạo mã mạnh
+                      Tạo mã ngẫu nhiên
                     </button>
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                      Mã bảo mật hiện tại (hoặc mật khẩu quản trị) *
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Mã bảo mật hiện tại *
                     </label>
                     <input
                       type="password"
@@ -3516,14 +3778,14 @@ export function AdminPage() {
                       autoComplete="off"
                       value={secCurrentSecret}
                       onChange={(e) => setSecCurrentSecret(e.target.value)}
-                      placeholder="Nhập mã hiện tại để xác nhận quyền..."
+                      placeholder="Nhập mã hiện tại..."
                       className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm font-semibold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                      Mã bảo mật Bước 1 mới (tối thiểu 8 ký tự) *
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Mã bảo mật mới (từ 8 ký tự) *
                     </label>
                     <div className="relative">
                       <input
@@ -3533,7 +3795,7 @@ export function AdminPage() {
                         autoComplete="new-password"
                         value={secNewCode}
                         onChange={(e) => setSecNewCode(e.target.value)}
-                        placeholder="VD: HH-K84P-92MX#7"
+                        placeholder="Nhập mã mới..."
                         className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 pr-10 pl-3.5 font-mono text-sm font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
                       />
                       <button
@@ -3548,8 +3810,8 @@ export function AdminPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                      Nhập lại mã bảo mật mới *
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Nhập lại mã mới *
                     </label>
                     <input
                       type={showSecNewCode ? 'text' : 'password'}
@@ -3558,15 +3820,10 @@ export function AdminPage() {
                       autoComplete="new-password"
                       value={secConfirmCode}
                       onChange={(e) => setSecConfirmCode(e.target.value)}
-                      placeholder="Nhập lại chính xác mã bảo mật mới..."
+                      placeholder="Nhập lại mã mới..."
                       className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 font-mono text-sm font-bold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
                     />
                   </div>
-
-                  <p className="text-[11px] text-gray-500">
-                    * Mã mới được mã hóa một chiều bằng thuật toán <strong>scrypt + salt</strong>{' '}
-                    trước khi lưu; kể cả khi đọc trực tiếp file dữ liệu cũng không thể dịch ngược.
-                  </p>
 
                   <button
                     type="submit"
@@ -3574,32 +3831,30 @@ export function AdminPage() {
                     className="tl-btn-sky inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-extrabold text-white disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>Lưu Mã bảo mật Bước 1 mới</span>
+                    <span>Lưu mã bảo mật mới</span>
                   </button>
                 </form>
 
-                {/* Card B: Change Layer 2 Admin Password */}
+                {/* Card 2: Layer 2 Admin Password */}
                 <form
                   onSubmit={handleUpdateAdminPassword}
                   autoComplete="off"
-                  className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
+                  className="space-y-3.5 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-[#d97706]">
-                      <Lock className="h-5 w-5" aria-hidden="true" />
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-[#d97706]">
+                      <Lock className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div>
-                      <h3 className="text-base font-extrabold text-[#1c1917]">
-                        Đổi Mật khẩu Quản trị (Bước 2)
+                      <h3 className="text-sm font-extrabold text-[#1c1917]">
+                        Đổi mật khẩu đăng nhập (Bước 2)
                       </h3>
-                      <p className="text-xs text-gray-500">
-                        Bảo vệ tài khoản đăng nhập bảng điều khiển nội bộ
-                      </p>
+                      <p className="text-xs text-gray-500">Mật khẩu tài khoản quản trị</p>
                     </div>
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
                       Mật khẩu hiện tại *
                     </label>
                     <input
@@ -3614,8 +3869,8 @@ export function AdminPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                      Mật khẩu mới (tối thiểu 8 ký tự) *
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Mật khẩu mới (từ 8 ký tự) *
                     </label>
                     <input
                       type="password"
@@ -3624,14 +3879,14 @@ export function AdminPage() {
                       autoComplete="new-password"
                       value={pwdNew}
                       onChange={(e) => setPwdNew(e.target.value)}
-                      placeholder="Nhập mật khẩu mạnh mới..."
+                      placeholder="Nhập mật khẩu mới..."
                       className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 text-sm font-semibold text-[#1c1917] focus:border-[#b91c1c] focus:bg-white focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                      Xác nhận mật khẩu mới *
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Nhập lại mật khẩu mới *
                     </label>
                     <input
                       type="password"
@@ -3645,202 +3900,190 @@ export function AdminPage() {
                     />
                   </div>
 
-                  <p className="text-[11px] text-gray-500">
-                    * Khuyến nghị kết hợp chữ hoa, chữ thường, số và ký tự đặc biệt; tránh dùng
-                    trùng với Mã bảo mật Bước 1.
-                  </p>
-
                   <button
                     type="submit"
                     disabled={isSavingSecurity}
                     className="tl-btn-sky inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-extrabold text-white disabled:opacity-60"
                   >
                     <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>Cập nhật Mật khẩu Quản trị</span>
+                    <span>Lưu mật khẩu mới</span>
                   </button>
                 </form>
               </div>
 
-              {/* Row 3: Security Policies + Emergency Session Revocation */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                <form
-                  onSubmit={handleSaveSecurityPolicy}
-                  className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-7"
-                >
-                  <h3 className="text-base font-extrabold text-[#1c1917]">
-                    Chính sách chống dò mật khẩu & Tự động khóa phiên
-                  </h3>
+              {/* Row 2: Compact Protection Preferences + Sign Out Other Devices */}
+              <form
+                onSubmit={handleSaveSecurityPolicy}
+                className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#1c1917]">
+                      Cài đặt bảo vệ tài khoản
+                    </h3>
+                    <p className="text-xs text-gray-500">
+                      Tự động khóa khi nhập sai nhiều lần hoặc khi không sử dụng
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSavingSecurity}
+                    onClick={() => void handleRevokeAllSessions()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Đăng xuất tất cả thiết bị khác</span>
+                  </button>
+                </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                        Sai tối đa trước khi khóa
-                      </label>
-                      <select
-                        value={policyMaxAttempts}
-                        onChange={(e) => setPolicyMaxAttempts(Number(e.target.value))}
-                        className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
-                      >
-                        <option value={3}>3 lần (Rất chặt)</option>
-                        <option value={5}>5 lần (Khuyến nghị)</option>
-                        <option value={8}>8 lần</option>
-                        <option value={10}>10 lần</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                        Thời gian khóa IP
-                      </label>
-                      <select
-                        value={policyLockoutMin}
-                        onChange={(e) => setPolicyLockoutMin(Number(e.target.value))}
-                        className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
-                      >
-                        <option value={5}>5 phút</option>
-                        <option value={15}>15 phút (Khuyến nghị)</option>
-                        <option value={30}>30 phút</option>
-                        <option value={60}>60 phút</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-gray-500 uppercase">
-                        Tự đăng xuất khi rảnh
-                      </label>
-                      <select
-                        value={policyIdleMin}
-                        onChange={(e) => setPolicyIdleMin(Number(e.target.value))}
-                        className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
-                      >
-                        <option value={5}>5 phút</option>
-                        <option value={15}>15 phút (Khuyến nghị)</option>
-                        <option value={30}>30 phút</option>
-                        <option value={60}>60 phút</option>
-                      </select>
-                    </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Nhập sai tối đa
+                    </label>
+                    <select
+                      value={policyMaxAttempts}
+                      onChange={(e) => setPolicyMaxAttempts(Number(e.target.value))}
+                      className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
+                    >
+                      <option value={3}>3 lần</option>
+                      <option value={5}>5 lần (Khuyến nghị)</option>
+                      <option value={8}>8 lần</option>
+                      <option value={10}>10 lần</option>
+                    </select>
                   </div>
 
-                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
-                    <div>
-                      <span className="block text-xs font-extrabold text-[#1c1917]">
-                        Mặc định che SĐT khách hàng & Doanh thu (Chống nhìn trộm màn hình)
-                      </span>
-                      <span className="text-[11px] text-gray-500">
-                        Ẩn số điện thoại (0905***619) và số tiền tổng doanh thu trên giao diện quản trị
-                      </span>
-                    </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Thời gian khóa tạm
+                    </label>
+                    <select
+                      value={policyLockoutMin}
+                      onChange={(e) => setPolicyLockoutMin(Number(e.target.value))}
+                      className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
+                    >
+                      <option value={5}>5 phút</option>
+                      <option value={15}>15 phút (Khuyến nghị)</option>
+                      <option value={30}>30 phút</option>
+                      <option value={60}>60 phút</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-stone-600">
+                      Tự đăng xuất khi không dùng
+                    </label>
+                    <select
+                      value={policyIdleMin}
+                      onChange={(e) => setPolicyIdleMin(Number(e.target.value))}
+                      className="h-10 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 text-xs font-bold text-[#1c1917]"
+                    >
+                      <option value={5}>5 phút</option>
+                      <option value={15}>15 phút (Khuyến nghị)</option>
+                      <option value={30}>30 phút</option>
+                      <option value={60}>60 phút</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-3">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-stone-700">
                     <input
                       type="checkbox"
                       checked={maskSensitiveUi}
                       onChange={(e) => setMaskSensitiveUi(e.target.checked)}
                       className="h-4 w-4 accent-[#b91c1c]"
                     />
+                    <span>Mặc định ẩn số điện thoại khách & tổng doanh thu trên màn hình</span>
                   </label>
 
                   <button
                     type="submit"
                     disabled={isSavingSecurity}
-                    className="tl-btn-sky inline-flex h-10 items-center gap-2 rounded-xl px-5 text-xs font-extrabold text-white disabled:opacity-60"
+                    className="tl-btn-sky inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white disabled:opacity-60"
                   >
-                    <Save className="h-4 w-4" aria-hidden="true" />
-                    <span>Lưu chính sách bảo mật</span>
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Lưu cài đặt</span>
                   </button>
-                </form>
+                </div>
+              </form>
 
-                {/* Emergency Session & Lockout Controls */}
-                <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-xs lg:col-span-5">
-                  <h3 className="text-base font-extrabold text-[#1c1917]">
-                    Kiểm soát phiên & Ứng cứu khẩn cấp
-                  </h3>
-
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-gray-700">IP đang bị khóa tạm thời:</span>
-                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-extrabold text-amber-900 tabular-nums">
-                        {overview.security?.lockedIpCount ?? 0} IP
-                      </span>
+              {/* Row 3: Collapsible Advanced Tools & Login History (Hidden by default) */}
+              <details className="rounded-2xl border border-stone-200 bg-white shadow-xs">
+                <summary className="cursor-pointer px-5 py-3.5 text-xs font-extrabold text-stone-600 select-none hover:text-[#1c1917]">
+                  Tùy chọn nâng cao & Lịch sử đăng nhập
+                </summary>
+                <div className="space-y-4 border-t border-stone-100 p-5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-stone-50 p-3.5">
+                    <div className="text-stone-600">
+                      <p className="font-bold text-[#1c1917]">Trạng thái kỹ thuật</p>
+                      <p className="mt-0.5 text-[11px]">
+                        Kênh mã hóa: <code>{activeCryptoChannel ? `${activeCryptoChannel.slice(0, 10)}•••` : 'Đang bật'}</code> · Đang khóa tạm:{' '}
+                        <strong>{overview.security?.lockedIpCount ?? 0}</strong> địa chỉ
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={isSavingSecurity}
-                      onClick={() => void handleClearLockouts()}
-                      className="mt-2.5 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-stone-200 bg-white text-xs font-bold text-[#1c1917] hover:bg-stone-100 disabled:opacity-60"
-                    >
-                      <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Gỡ khóa tạm cho tất cả IP</span>
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={isSavingSecurity}
+                        onClick={() => void handleClearLockouts()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-bold text-[#1c1917] hover:bg-stone-100 disabled:opacity-60"
+                      >
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Gỡ khóa tạm</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingSecurity}
+                        onClick={() => void handleRotateCryptoKey()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-bold text-[#1c1917] hover:bg-stone-100 disabled:opacity-60"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Làm mới khóa mã hóa</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 text-xs">
-                    <p className="font-extrabold text-rose-900">
-                      Thu hồi toàn bộ phiên đăng nhập
-                    </p>
-                    <p className="mt-1 text-rose-800/80">
-                      Vô hiệu hóa ngay lập tức mọi phiên quản trị và khóa mã hóa trên tất cả thiết
-                      bị khác (nếu nghi ngờ bị lộ mật khẩu hoặc quên đăng xuất).
-                    </p>
-                    <button
-                      type="button"
-                      disabled={isSavingSecurity}
-                      onClick={() => void handleRevokeAllSessions()}
-                      className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 text-xs font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Đăng xuất & Thu hồi mọi thiết bị ngay</span>
-                    </button>
+                  <div>
+                    <p className="mb-2 font-extrabold text-[#1c1917]">Lịch sử đăng nhập & thay đổi gần đây</p>
+                    {(() => {
+                      const secLogs = (overview.activityLogs ?? []).filter(
+                        (l) => l.actor === 'security' || l.action.startsWith('admin.'),
+                      );
+                      if (secLogs.length === 0) {
+                        return (
+                          <p className="py-4 text-center text-gray-400">Chưa có lịch sử nào.</p>
+                        );
+                      }
+                      return (
+                        <ul className="divide-y divide-gray-100">
+                          {secLogs.slice(0, 10).map((log) => {
+                            const isAlert =
+                              log.action.includes('failed') || log.action.includes('denied');
+                            return (
+                              <li
+                                key={log.id}
+                                className="flex flex-wrap items-center justify-between gap-2 py-2"
+                              >
+                                <span
+                                  className={`font-semibold ${
+                                    isAlert ? 'text-rose-700' : 'text-gray-700'
+                                  }`}
+                                >
+                                  {log.detail}
+                                </span>
+                                <span className="text-gray-400 tabular-nums">
+                                  {formatDateTimeVi(log.timestamp)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      );
+                    })()}
                   </div>
                 </div>
-              </div>
-
-              {/* Row 4: Dedicated Security Audit Log */}
-              <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs">
-                <h3 className="mb-3 text-base font-extrabold text-[#1c1917]">
-                  Nhật ký sự kiện bảo mật & Truy cập trái phép
-                </h3>
-                {(() => {
-                  const secLogs = (overview.activityLogs ?? []).filter(
-                    (l) => l.actor === 'security' || l.action.startsWith('admin.'),
-                  );
-                  if (secLogs.length === 0) {
-                    return (
-                      <p className="py-6 text-center text-xs text-gray-400">
-                        Chưa có sự kiện bảo mật nào được ghi nhận.
-                      </p>
-                    );
-                  }
-                  return (
-                    <ul className="divide-y divide-gray-100 text-xs">
-                      {secLogs.slice(0, 15).map((log) => {
-                        const isAlert =
-                          log.action.includes('failed') || log.action.includes('denied');
-                        return (
-                          <li
-                            key={log.id}
-                            className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                          >
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`rounded-md px-2 py-0.5 font-bold ${
-                                  isAlert
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'bg-stone-100 text-stone-700'
-                                }`}
-                              >
-                                {log.action}
-                              </span>
-                              <span className="font-semibold text-gray-800">{log.detail}</span>
-                            </div>
-                            <span className="text-gray-400 tabular-nums">
-                              {formatDateTimeVi(log.timestamp)}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  );
-                })()}
-              </div>
+              </details>
             </div>
           )}
         </main>

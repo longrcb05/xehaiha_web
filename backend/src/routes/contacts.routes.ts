@@ -55,7 +55,7 @@ contactsRouter.post('/', contactRateLimit, (req, res) => {
 
   const db = readDb();
   const entry: ContactMessage = {
-    id: `CT${Date.now()}`,
+    id: `CT${Date.now()}${Math.floor(10 + Math.random() * 90)}`,
     branch,
     name,
     email,

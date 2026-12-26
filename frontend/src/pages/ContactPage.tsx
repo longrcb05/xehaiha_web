@@ -6,6 +6,7 @@ import { api, ApiError } from '../services/api';
 
 interface FormErrors {
   name?: string;
+  email?: string;
   phone?: string;
   message?: string;
 }
@@ -22,11 +23,15 @@ export function ContactPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submittedId, setSubmittedId] = useState('');
 
   const validateField = (field: keyof FormErrors, value: string): string | undefined => {
     const trimmed = value.trim();
     if (field === 'name' && trimmed.length < 2) {
       return 'Vui lòng nhập họ và tên (tối thiểu 2 ký tự).';
+    }
+    if (field === 'email' && trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      return 'Địa chỉ email không đúng định dạng (VD: ten@gmail.com).';
     }
     if (field === 'phone') {
       const digits = trimmed.replace(/[\s.-]/g, '');
@@ -46,41 +51,51 @@ export function ContactPage() {
 
     const nextErrors: FormErrors = {
       name: validateField('name', name),
+      email: validateField('email', email),
       phone: validateField('phone', phone),
       message: validateField('message', message),
     };
     setErrors(nextErrors);
     setSubmitError('');
 
-    if (nextErrors.name || nextErrors.phone || nextErrors.message) {
+    if (nextErrors.name || nextErrors.email || nextErrors.phone || nextErrors.message) {
       const firstId = nextErrors.name
         ? 'contact-name'
-        : nextErrors.phone
-          ? 'contact-phone'
-          : 'contact-message';
+        : nextErrors.email
+          ? 'contact-email'
+          : nextErrors.phone
+            ? 'contact-phone'
+            : 'contact-message';
       document.getElementById(firstId)?.focus();
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await api.submitContact({ branch, name, email, phone, subject, message });
+      const created = await api.submitContact({
+        branch,
+        name: name.trim(),
+        email: email.trim() || undefined,
+        phone: phone.trim(),
+        subject: subject.trim() || undefined,
+        message: message.trim(),
+      });
       setSubmitted(true);
+      setSubmittedId(created?.id || '');
       setName('');
       setEmail('');
       setPhone('');
       setSubject('');
       setMessage('');
     } catch (err) {
-      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+      setSubmitted(false);
+      setSubmittedId('');
+      if (err instanceof ApiError) {
         setSubmitError(err.message);
       } else {
-        setSubmitted(true);
-        setName('');
-        setEmail('');
-        setPhone('');
-        setSubject('');
-        setMessage('');
+        setSubmitError(
+          'Không thể kết nối máy chủ để gửi yêu cầu hỗ trợ. Vui lòng thử lại sau hoặc gọi trực tiếp 0905.619.619.',
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -222,8 +237,9 @@ export function ContactPage() {
                   aria-hidden="true"
                 />
                 <span>
-                  Cảm ơn bạn đã gửi thông tin liên hệ! Tổng đài {COMPANY_INFO.brandName} sẽ gọi lại
-                  hỗ trợ trong thời gian sớm nhất.
+                  Cảm ơn bạn đã gửi thông tin liên hệ
+                  {submittedId ? ` (Mã tiếp nhận: ${submittedId})` : ''}! Yêu cầu đã được chuyển
+                  về bộ phận CSKH {COMPANY_INFO.brandName} để xử lý trong thời gian sớm nhất.
                 </span>
               </div>
             )}
@@ -301,9 +317,27 @@ export function ContactPage() {
                     autoComplete="email"
                     placeholder="email@example.com"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 text-sm text-[#1c1917] placeholder:text-gray-400 focus:border-[#b91c1c] focus:bg-white focus:ring-2 focus:ring-[#b91c1c]/20 focus:outline-none"
+                    aria-invalid={Boolean(errors.email)}
+                    aria-describedby={errors.email ? 'contact-email-err' : undefined}
+                    onBlur={() =>
+                      setErrors((prev) => ({ ...prev, email: validateField('email', email) }))
+                    }
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (errors.email) setErrors((prev) => ({ ...prev, email: undefined }));
+                      if (submitted) setSubmitted(false);
+                    }}
+                    className={`h-12 w-full rounded-xl border bg-gray-50/70 px-3.5 text-sm text-[#1c1917] placeholder:text-gray-400 focus:bg-white focus:ring-2 focus:outline-none ${
+                      errors.email
+                        ? 'border-rose-400 focus:ring-rose-200'
+                        : 'border-gray-200 focus:border-[#b91c1c] focus:ring-[#b91c1c]/20'
+                    }`}
                   />
+                  {errors.email && (
+                    <p id="contact-email-err" className="mt-1 text-xs font-medium text-rose-600">
+                      {errors.email}
+                    </p>
+                  )}
                 </div>
 
                 <div>

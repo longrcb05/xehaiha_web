@@ -14,11 +14,13 @@ import {
   Ticket,
 } from 'lucide-react';
 import {
+  addDaysIso,
   COMPANY_INFO,
   detectRouteZone,
   formatDateVi,
   formatVnd,
   getTodayIso,
+  isTripDeparted,
   POPULAR_ROUTE_GROUPS,
   resolveSegmentPricing,
   resolveStopTimeForTrip,
@@ -60,15 +62,6 @@ const LISTED_QUICK_ROUTES = POPULAR_ROUTE_GROUPS.flatMap((group) =>
   }),
 );
 
-function addDaysIso(baseIso: string, delta: number): string {
-  const [y, m, d] = baseIso.split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, (d || 1) + delta);
-  const yy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
-}
-
 function getHourFromTime(timeStr: string): number {
   const hh = Number(timeStr.split(':')[0]);
   return Number.isNaN(hh) ? 12 : hh;
@@ -98,6 +91,13 @@ export function SchedulePage() {
   const [timeSlot, setTimeSlot] = useState<TimeSlotFilter>('all');
   const [selectedDate, setSelectedDate] = useState<string>(searchParams.get('date') || todayIso);
   const [liveAvailability, setLiveAvailability] = useState<Record<string, number>>({});
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
+
+  // Live 30s clock tick so today's trips automatically hide as soon as their departure time passes
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Sync live seat counts directly from Backend
   useEffect(() => {
@@ -227,11 +227,12 @@ export function SchedulePage() {
     setTimeSlot('all');
   };
 
-  const filteredTrips = useMemo(() => {
+  const { filteredTrips, hiddenDepartedCount } = useMemo(() => {
     const oZone = detectRouteZone(originQuery);
     const dZone = detectRouteZone(destQuery);
+    const nowDate = new Date(nowTs);
 
-    return trips.filter((trip) => {
+    const matched = trips.filter((trip) => {
       if (activeSegment && trip.direction !== activeSegment.direction) return false;
       if (!activeSegment && directionFilter !== 'all' && trip.direction !== directionFilter) {
         return false;
@@ -258,7 +259,23 @@ export function SchedulePage() {
 
       return true;
     });
-  }, [trips, activeSegment, directionFilter, originQuery, destQuery, timeSlot]);
+
+    // Automatically hide trips whose departure time for the selected date has already passed
+    const upcoming = matched.filter((trip) => {
+      const stopInfo = resolveStopTimeForTrip(
+        trip,
+        activeSegment ? activeSegment.originLabel : originQuery,
+        selectedDate,
+        nowDate,
+      );
+      return !isTripDeparted(selectedDate, stopInfo.time, nowDate);
+    });
+
+    return {
+      filteredTrips: upcoming,
+      hiddenDepartedCount: matched.length - upcoming.length,
+    };
+  }, [trips, activeSegment, directionFilter, originQuery, destQuery, timeSlot, selectedDate, nowTs]);
 
   const qbToDn = filteredTrips.filter((trip) => trip.direction === 'qb-dn');
   const dnToQb = filteredTrips.filter((trip) => trip.direction === 'dn-qb');
@@ -293,11 +310,15 @@ export function SchedulePage() {
             const stopInfo = resolveStopTimeForTrip(
               trip,
               activeSegment ? activeSegment.originLabel : originQuery,
+              selectedDate,
+              new Date(nowTs),
             );
             const displayPrice = activeSegment ? activeSegment.price : trip.price;
             const displayTitle = activeSegment
               ? `${activeSegment.originLabel} → ${activeSegment.destinationLabel}`
-              : `${trip.pickupPoint} → ${trip.direction === 'qb-dn' ? 'Đà Nẵng' : 'Đồng Hới'}`;
+              : trip.direction === 'qb-dn'
+                ? 'Đồng Hới → Đà Nẵng'
+                : 'Đà Nẵng → Đồng Hới';
             const displayPickup = stopInfo.pickupLabel;
             const displayDropoff = activeSegment
               ? activeSegment.destinationLabel
@@ -349,17 +370,13 @@ export function SchedulePage() {
                   <p className="text-sm text-gray-600">{displayDropoff}</p>
                 </div>
 
-                {/* Vehicle */}
-                <div className="lg:col-span-2">
-                  <span className="inline-block rounded-full bg-red-50 px-3 py-1 text-xs font-bold text-[#991b1b]">
-                    {trip.vehicle}
+                {/* Vehicle & Available Seats (Stacked cleanly — zero collision) */}
+                <div className="flex flex-wrap items-center gap-2 lg:col-span-2 lg:flex-col lg:items-start lg:gap-1.5">
+                  <span className="inline-flex items-center rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-bold whitespace-nowrap text-[#991b1b]">
+                    Limousine 24 Cabin
                   </span>
-                </div>
-
-                {/* Available Seats */}
-                <div className="lg:col-span-1">
                   <span
-                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold tabular-nums ${
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap tabular-nums ${
                       available > 5
                         ? 'bg-emerald-50 text-emerald-700'
                         : available > 0
@@ -367,13 +384,13 @@ export function SchedulePage() {
                           : 'bg-gray-100 text-gray-500'
                     }`}
                   >
-                    {available}/{trip.totalCabins}
+                    {t('Còn', 'Left')} {available}/{trip.totalCabins} {t('chỗ', 'seats')}
                   </span>
                 </div>
 
-                {/* Exact Listed Price + Book CTA */}
-                <div className="flex items-center justify-between gap-3 border-t border-stone-100 pt-3 lg:col-span-2 lg:justify-end lg:border-t-0 lg:pt-0">
-                  <span className="text-lg font-black text-[#d97706] tabular-nums">
+                {/* Exact Listed Price + Book CTA (Dedicated 3 cols — plenty of breathing room) */}
+                <div className="flex items-center justify-between gap-3 border-t border-stone-100 pt-3 lg:col-span-3 lg:justify-end lg:border-t-0 lg:pt-0">
+                  <span className="text-lg font-black whitespace-nowrap text-[#d97706] tabular-nums">
                     {formatVnd(displayPrice)}
                   </span>
                   <button
@@ -402,10 +419,10 @@ export function SchedulePage() {
                             : undefined,
                       )
                     }
-                    className={`h-10 shrink-0 rounded-xl px-4 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`h-10 shrink-0 rounded-xl px-4 text-sm font-bold whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 ${
                       settings.onlineBookingEnabled
                         ? 'tl-btn-sky text-white'
-                        : 'bg-amber-100 text-[#1c1917] hover:bg-amber-200'
+                        : 'border border-amber-300 bg-amber-100 text-[#1c1917] hover:bg-amber-200'
                     }`}
                   >
                     {!settings.onlineBookingEnabled
@@ -728,32 +745,102 @@ export function SchedulePage() {
           </div>
         )}
 
+        {/* Info strip when departed trips today are automatically hidden */}
+        {hiddenDepartedCount > 0 && filteredTrips.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-xs text-stone-600 shadow-xs">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <Clock className="h-4 w-4 shrink-0 text-[#b91c1c]" aria-hidden="true" />
+              <span>
+                {t(
+                  `Đã tạm ẩn ${hiddenDepartedCount} chuyến ngày ${formatDateVi(selectedDate)} đã quá giờ khởi hành để tránh đặt nhầm.`,
+                  `Automatically hid ${hiddenDepartedCount} departed trip(s) on ${formatDateVi(selectedDate)} to prevent booking mistakes.`,
+                )}
+              </span>
+            </span>
+            {selectedDate === todayIso && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(tomorrowIso)}
+                className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-bold text-[#991b1b] transition-colors hover:bg-red-100"
+              >
+                <span>
+                  {t(`Xem lịch ngày mai (${formatDateVi(tomorrowIso)})`, `View tomorrow (${formatDateVi(tomorrowIso)})`)}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Desktop Column Labels */}
-        <div className="mb-3 hidden grid-cols-12 items-center rounded-2xl border border-stone-200/80 bg-white px-5 py-3 text-xs font-extrabold tracking-wide text-stone-500 uppercase lg:grid">
+        <div className="mb-3 hidden grid-cols-12 items-center gap-4 rounded-2xl border border-stone-200/80 bg-white px-5 py-3 text-xs font-extrabold tracking-wide text-stone-500 uppercase lg:grid">
           <div className="col-span-3">{t('Tuyến xe & Giờ chạy', 'Route & Time')}</div>
           <div className="col-span-2">{t('Điểm đón', 'Pickup')}</div>
           <div className="col-span-2">{t('Điểm trả', 'Drop-off')}</div>
-          <div className="col-span-2">{t('Loại xe', 'Vehicle')}</div>
-          <div className="col-span-1">{t('Cabin', 'Seats')}</div>
-          <div className="col-span-2 text-right">{t('Giá vé & Đặt vé', 'Fare & Book')}</div>
+          <div className="col-span-2">{t('Loại xe & Cabin', 'Vehicle & Seats')}</div>
+          <div className="col-span-3 text-right">{t('Giá vé & Đặt vé', 'Fare & Book')}</div>
         </div>
 
         {/* Grouped Route Tables */}
         {qbToDn.length === 0 && dnToQb.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
-            <p className="text-base font-extrabold text-[#1c1917]">
-              {t(
-                'Không tìm thấy chuyến xe phù hợp với bộ lọc hiện tại',
-                'No trips matched your current filter',
-              )}
-            </p>
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className="tl-btn-sky mt-4 rounded-xl px-6 py-2.5 text-sm font-bold text-white"
-            >
-              {t('Xem toàn bộ lịch trình', 'View all schedules')}
-            </button>
+            {hiddenDepartedCount > 0 ? (
+              <>
+                <Clock className="mx-auto mb-3 h-9 w-9 text-[#b91c1c]" aria-hidden="true" />
+                <p className="text-base font-extrabold text-[#1c1917]">
+                  {t(
+                    `Các chuyến xe ngày ${formatDateVi(selectedDate)} đã quá giờ khởi hành`,
+                    `All matching trips on ${formatDateVi(selectedDate)} have already departed`,
+                  )}
+                </p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs text-stone-500">
+                  {t(
+                    'Hệ thống tự động ẩn chuyến đã chạy để tránh đặt nhầm. Mời quý khách chọn lịch ngày mai hoặc khung giờ khác.',
+                    'Departed trips are automatically hidden to prevent accidental bookings. Please switch to tomorrow.',
+                  )}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(addDaysIso(selectedDate, 1))}
+                    className="tl-btn-sky inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-bold text-white"
+                  >
+                    <span>
+                      {t(
+                        `Xem chuyến ngày ${formatDateVi(addDaysIso(selectedDate, 1))}`,
+                        `View trips on ${formatDateVi(addDaysIso(selectedDate, 1))}`,
+                      )}
+                    </span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilters}
+                      className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-2.5 text-sm font-bold text-stone-700 hover:bg-stone-100"
+                    >
+                      {t('Đặt lại bộ lọc', 'Reset filters')}
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-base font-extrabold text-[#1c1917]">
+                  {t(
+                    'Không tìm thấy chuyến xe phù hợp với bộ lọc hiện tại',
+                    'No trips matched your current filter',
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="tl-btn-sky mt-4 rounded-xl px-6 py-2.5 text-sm font-bold text-white"
+                >
+                  {t('Xem toàn bộ lịch trình', 'View all schedules')}
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <>

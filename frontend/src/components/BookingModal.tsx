@@ -24,10 +24,12 @@ import { api } from '../services/api';
 import { DatePickerField } from './DatePickerField';
 import { TicketReceiptCard } from './TicketReceiptCard';
 import {
+  addDaysIso,
   COMPANY_INFO,
   formatDateVi,
   formatVnd,
   getTodayIso,
+  isTripDeparted,
   LOWER_DECK_CABINS,
   UPPER_DECK_CABINS,
 } from '../data/busData';
@@ -260,9 +262,14 @@ export function BookingModal() {
   const effectivePickup = segment?.origin || trip?.pickupPoint || '';
   const effectiveDropoff = segment?.destination || trip?.dropoffPoint || '';
   const effectiveDepartureTime = segment?.departureTime || trip?.departureTime || '';
+  const isSelectedDateDeparted = Boolean(
+    trip && effectiveDepartureTime && isTripDeparted(travelDate, effectiveDepartureTime),
+  );
+  const tomorrowIso = addDaysIso(getTodayIso(), 1);
 
   const handleDateChange = (nextDate: string) => {
     setTravelDate(nextDate);
+    setCabinError('');
     if (!trip) return;
     const nextOccupied = getOccupiedCabins(trip.id, nextDate);
     setOccupiedCabins(nextOccupied);
@@ -270,7 +277,7 @@ export function BookingModal() {
   };
 
   const toggleCabin = (cabinCode: string) => {
-    if (occupiedCabins.has(cabinCode)) return;
+    if (occupiedCabins.has(cabinCode) || isSelectedDateDeparted) return;
     setCabinError('');
     setSelectedCabins((prev) => {
       if (prev.includes(cabinCode)) return prev.filter((c) => c !== cabinCode);
@@ -648,10 +655,44 @@ export function BookingModal() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      {renderDeck(t('Tầng dưới (A1–A12)', 'Lower Deck (A1–A12)'), LOWER_DECK_CABINS)}
-                      {renderDeck(t('Tầng trên (B1–B12)', 'Upper Deck (B1–B12)'), UPPER_DECK_CABINS)}
-                    </div>
+                    {isSelectedDateDeparted ? (
+                      <div
+                        role="alert"
+                        className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center"
+                      >
+                        <Clock className="mx-auto mb-2 h-8 w-8 text-[#d97706]" aria-hidden="true" />
+                        <p className="text-sm font-extrabold text-[#1c1917]">
+                          {t(
+                            `Chuyến ${effectiveDepartureTime} ngày ${formatDateVi(travelDate)} đã quá giờ khởi hành`,
+                            `The ${effectiveDepartureTime} trip on ${formatDateVi(travelDate)} has already departed`,
+                          )}
+                        </p>
+                        <p className="mt-1 text-xs text-stone-600">
+                          {t(
+                            'Vui lòng chọn ngày mai hoặc chuyến chạy sau để tránh đặt nhầm vé.',
+                            'Please select tomorrow or a later departure time.',
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleDateChange(tomorrowIso)}
+                          className="tl-btn-sky mt-3.5 inline-flex h-10 items-center gap-1.5 rounded-xl px-5 text-xs font-extrabold text-white"
+                        >
+                          <span>
+                            {t(
+                              `Chuyển sang ngày mai (${formatDateVi(tomorrowIso)})`,
+                              `Switch to tomorrow (${formatDateVi(tomorrowIso)})`,
+                            )}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {renderDeck(t('Tầng dưới (A1–A12)', 'Lower Deck (A1–A12)'), LOWER_DECK_CABINS)}
+                        {renderDeck(t('Tầng trên (B1–B12)', 'Upper Deck (B1–B12)'), UPPER_DECK_CABINS)}
+                      </div>
+                    )}
 
                     {cabinError && (
                       <p
@@ -1212,8 +1253,9 @@ export function BookingModal() {
                     {step === 1 && (
                       <button
                         type="button"
+                        disabled={isSelectedDateDeparted}
                         onClick={goToPassengerStep}
-                        className="tl-btn-sky inline-flex h-11 items-center gap-2 rounded-xl px-7 text-sm font-extrabold text-white"
+                        className="tl-btn-sky inline-flex h-11 items-center gap-2 rounded-xl px-7 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <span>{t('Tiếp tục', 'Continue')}</span>
                         <ArrowRight className="h-4 w-4" aria-hidden="true" />
